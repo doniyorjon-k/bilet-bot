@@ -124,6 +124,19 @@ class Rail:
             self.cache = {k: v for k, v in self.cache.items() if time.time() - v[0] < 60}
         return res
 
+    def _post(self, body, tok):
+        """Sayt bo'sh turgan ulanishni uzib qo'yadi — shunda yangi ulanish bilan qayta urinamiz."""
+        for attempt in range(3):
+            try:
+                return self.s.post(SITE + "/api/v3/handbook/trains/list", json=body,
+                                   headers={"X-XSRF-TOKEN": tok}, timeout=30)
+            except requests.ConnectionError:
+                if attempt == 2:
+                    raise
+                for ad in self.s.adapters.values():
+                    ad.close()  # eski ulanishlarni tashlab, yangisini ochamiz
+                time.sleep(1 + attempt)
+
     def _trains(self, dep, arv, day):
         if isinstance(day, str):
             day = date.fromisoformat(day)
@@ -134,8 +147,7 @@ class Rail:
             for attempt in range(2):
                 tok = self.s.cookies.get("XSRF-TOKEN") or self._token()
                 self.calls += 1
-                r = self.s.post(SITE + "/api/v3/handbook/trains/list", json=body,
-                                headers={"X-XSRF-TOKEN": tok}, timeout=30)
+                r = self._post(body, tok)
                 if r.status_code == 403 and attempt == 0:
                     self.s.cookies.clear()
                     continue
