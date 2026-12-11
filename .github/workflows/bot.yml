@@ -19,9 +19,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      # bot xotirasi (kuzatuvlar) ishga tushishlar orasida GitHub cache'da saqlanadi
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: bilet-state-${{ github.run_id }}
+          restore-keys: bilet-state-
       - run: python bot.py
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           CHECK_INTERVAL: "10,15,20"   # soniya; har safar tasodifan bittasi
           MAX_RUNTIME: "20700"   # 5 soat 45 daqiqa, keyin navbatdagi nusxa davom ettiradi
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: bilet-state-${{ github.run_id }}-${{ github.run_attempt }}

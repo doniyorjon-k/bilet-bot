@@ -53,7 +53,8 @@ PRICE_STEPS = [0, 150000, 200000, 300000, 400000, 600000]
 MIN_SEATS_STEPS = [1, 2, 3, 4, 5]
 MONTHS = ["", "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul",
           "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"]
-STATE_MARK = "⚙️ BOT HOLATI — o'chirmang, qadab qo'ying"
+STATE_MARK = "⚙️ BOT HOLATI — o'chirmang, qadab qo'ying"  # eski versiya belgisi (ko'chirish uchun)
+STATE_FILE = os.environ.get("STATE_FILE", "state/state.json")
 MAX_WATCHES = 12
 
 TG_TOKEN = "".join(os.environ.get("TG_TOKEN", "").split())
@@ -270,68 +271,69 @@ def btn(text, data):
 
 # ================================================================ holat
 class Store:
-    """Kuzatuvlar qadalgan xabarda JSON ko'rinishida saqlanadi.
+    """Kuzatuvlar serverdagi STATE_FILE faylida saqlanadi (GitHub cache uni ishga tushishlar orasida olib o'tadi).
     watch: {"i": id, "f": kod, "t": kod, "d": "YYYY-MM-DD", "tr": [poyezdlar],
             "fl": {filtr}, "s": {kalit: joy}, "m": holat-kartasi xabar id,
             "b": 1 bo'lsa keyingi tekshiruv faqat boshlang'ich holatni oladi}"""
 
     def __init__(self, tg, chat):
         self.tg, self.chat = tg, chat
-        self.msg_id = None
         self.watches = []
         self.next_id = 1
         self.ui = []        # o'chiriladigan bot xabarlari (menyu, kartalar, ogohlantirishlar)
+        self.notes = []     # bilet xabarlari: hech qachon o'chirilmaydi
         self.swept = 0      # eski xabarlar bir marta tozalanganmi
+        self.old_pin = None  # eski versiyadagi qadalgan holat xabari (o'chiriladi)
         self.lock = threading.RLock()
         self.load()
 
     def load(self):
+        data = None
         try:
+            with open(STATE_FILE, encoding="utf-8") as fh:
+                data = json.load(fh)
+            log("holat fayldan o'qildi")
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            log("holat faylini o'qib bo'lmadi:", e)
+        try:  # eski versiya: qadalgan xabar (bir marta ko'chiriladi, keyin o'chiriladi)
             pinned = self.tg.call("getChat", chat_id=self.chat).get("pinned_message")
+            if pinned and STATE_MARK in (pinned.get("text") or ""):
+                self.old_pin = pinned["message_id"]
+                if data is None:
+                    txt = pinned["text"]
+                    data = json.loads(txt[txt.index("{"):])
+                    log("holat qadalgan xabardan ko'chirildi")
         except Exception as e:
-            log("getChat xato:", e)
-            return
-        if not (pinned and STATE_MARK in (pinned.get("text") or "")):
-            return
-        txt = pinned["text"]
-        try:
-            data = json.loads(txt[txt.index("{"):])
-            self.msg_id = pinned["message_id"]
-        except Exception as e:
-            log("holatni o'qib bo'lmadi:", e)
+            log("qadalgan xabarni o'qib bo'lmadi:", e)
+        if not data:
             return
         old_routes = {"tq": ("2900000", "2900750"), "qt": ("2900750", "2900000")}
         for w in data.get("w", []):
-            if "r" in w:  # eski versiyadan o'tkazish
+            if "r" in w:  # eng eski versiyadan o'tkazish
                 f, t = old_routes.get(w["r"], ("2900000", "2900750"))
                 w = {"i": 0, "f": f, "t": t, "d": w["d"], "tr": [], "fl": {}, "s": {}, "b": 1}
             if not w.get("i"):
                 w["i"] = data.get("n", 1) + len(self.watches) + 100
+            self.notes += w.pop("nt", None) or []
             self.watches.append(w)
         self.next_id = max([data.get("n", 1)] + [w["i"] + 1 for w in self.watches])
         self.ui = [int(x) for x in data.get("u", [])]
+        self.notes = sorted(set(self.notes + [int(x) for x in data.get("k", [])]))
         self.swept = data.get("c", 0)
         log(f"holat yuklandi: {len(self.watches)} ta kuzatuv")
 
     def save(self):
         with self.lock:
-            text = STATE_MARK + "\n" + json.dumps(
-                {"n": self.next_id, "c": self.swept, "u": self.ui[-60:], "w": self.watches},
-                ensure_ascii=False, separators=(",", ":"))
-        if self.msg_id:
-            try:
-                self.tg.call("editMessageText", chat_id=self.chat,
-                             message_id=self.msg_id, text=text)
-                return
-            except RuntimeError as e:
-                if "not modified" in str(e):
-                    return
-                log("holat xabarini tahrirlab bo'lmadi, yangisi yoziladi:", e)
-        m = self.tg.call("sendMessage", chat_id=self.chat, text=text,
-                         disable_notification=True)
-        self.msg_id = m["message_id"]
-        self.tg.call("pinChatMessage", chat_id=self.chat,
-                     message_id=self.msg_id, disable_notification=True)
+            text = json.dumps({"n": self.next_id, "c": self.swept, "u": self.ui[-60:],
+                               "k": self.notes[-500:], "w": self.watches},
+                              ensure_ascii=False, separators=(",", ":"))
+        os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, STATE_FILE)
 
     def get(self, wid):
         return next((w for w in self.watches if w["i"] == wid), None)
@@ -354,8 +356,9 @@ class Store:
             before = len(self.watches)
             gone = [w for w in self.watches if w["d"] < t]
             self.watches = [w for w in self.watches if w["d"] >= t]
-        for w in gone:  # o'tib ketgan sananing xabarlarini ham o'chiramiz
-            self.tg.delete(self.chat, (w.get("nt") or []) + [w.get("m")])
+        for w in gone:  # o'tib ketgan sananing kartasi o'chadi (bilet xabarlari qoladi)
+            if w.get("m"):
+                self.tg.delete(self.chat, [w["m"]])
         return before != len(self.watches)
 
 
@@ -411,16 +414,14 @@ class Bot:
             self.tg.delete(self.chat, drop)
 
     def drop_watch_msgs(self, w):
-        ids = (w.get("nt") or []) + [w.get("m")]
+        ids = [w.get("m")]  # faqat karta; bilet xabarlari qoladi
         with self.store.lock:
             self.store.ui = [x for x in self.store.ui if x not in ids]
         self.tg.delete(self.chat, ids)
 
     def sweep(self, upto):
         """Bir martalik: oxirgi ~1000 ta xabardan keraklilaridan boshqasini o'chiradi."""
-        keep = {self.store.msg_id}
-        for w in self.store.watches:
-            keep.update(w.get("nt") or [])
+        keep = set(self.store.notes)
         ids = [i for i in range(max(1, upto - 1000), upto + 1) if i not in keep]
         self.tg.delete(self.chat, ids)
         with self.store.lock:
@@ -586,7 +587,7 @@ class Bot:
         self.store.save()
 
     def is_notice(self, mid):
-        return any(mid in (w.get("nt") or []) for w in self.store.watches)
+        return mid in self.store.notes
 
     def handle_callback(self, cq):
         data = cq.get("data") or ""
@@ -818,10 +819,9 @@ class Bot:
                 kb = [[{"text": f"🛒 {o['num']} {CLASS_NAMES.get(o['cls'], o['cls'])} — band qilish",
                         "url": buy_link(w, o)}] for o in fresh[:4]]
                 kb.append([btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")])
-                old_nt = w.get("nt") or []
                 mid = self.tg.send(self.chat, text, kb)["message_id"]
-                w["nt"] = [mid]          # har kuzatuvda faqat eng so'nggi bilet xabari turadi
-                self.tg.delete(self.chat, old_nt)
+                with self.store.lock:
+                    self.store.notes.append(mid)  # bilet xabarlari hech qachon o'chirilmaydi
                 changed = True
             time.sleep(random.uniform(0.5, 1.5))
         if changed:
@@ -894,6 +894,15 @@ def main():
         bot.send_ui(f"⚠️ Bot qayta ishga tushdi, lekin saytga ulanib bo'lmadi: {e}\n"
                     f"Kuzatuvlar ({len(store.watches)} ta) davom etadi, sayt tiklanishi bilan tekshiraveradi.")
         store.save()
+
+    store.save()
+    if store.old_pin:  # holat endi faylda: eski qadalgan xabar kerak emas
+        try:
+            tg.call("unpinAllChatMessages", chat_id=chat)
+        except Exception as e:
+            log("unpin xato:", e)
+        tg.delete(chat, [store.old_pin])
+        log("eski qadalgan holat xabari o'chirildi")
 
     if not store.swept:
         # yangi versiyaga o'tganda bir marta: eski xabarlarni tozalaymiz
