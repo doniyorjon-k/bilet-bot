@@ -35,7 +35,9 @@ Har bir sana uchun holat kartasi chiqadi: to'xtatish, yangilash, saytga o'tish,
 qaytish yo'nalishini qo'shish. Yangi joy chiqsa 🎉 xabar keladi.
 `/check` — barcha kuzatuvlarni hozir tekshirish.
 
-Ro'yxat chatdagi qadalgan "⚙️ BOT HOLATI" xabarida saqlanadi. Uni o'chirmang.
+Kuzatuvlar ro'yxati GitHub serverida (Actions cache) saqlanadi, chatda hech narsa qadalmaydi.
+Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, "🎉 Yangi bilet ochildi!" xabarlari esa
+doim qoladi. `/clean` — chatni qo'lda tozalash.
 O'tib ketgan sanalar o'zi o'chadi.
 
 
