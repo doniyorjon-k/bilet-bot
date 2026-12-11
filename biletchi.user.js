@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         Biletchi — tezkor to'ldirish
 // @namespace    biletchi
-// @version      1.0
+// @version      1.1
+// @updateURL    https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
+// @downloadURL  https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
 // @description  Bot xabaridagi "🛒 Sotib olish" tugmasidan keyin poyezd, vagon, joy va yo'lovchini o'zi tanlaydi. "Joylarni band qilish" va to'lovni o'zingiz bosasiz.
 // @match        https://eticket.uzrailpass.uz/*
 // @run-at       document-idle
@@ -19,6 +21,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const txt = (e) => (e.textContent || '').replace(/\s+/g, ' ').trim();
   const visible = (e) => !!e && e.offsetParent !== null;
+  const norm = (s) => s.toLowerCase().replace(/[ʻʼ‘’`']/g, '').replace(/\s+/g, ' ').trim();
 
   async function waitFor(fn, timeout = 15000, step = 250) {
     const t0 = Date.now();
@@ -82,7 +85,8 @@
         names: names.split(',').map((s) => s.trim()).filter(Boolean),
         lower,
       }));
-      say('Sozlamalar saqlandi.', 'ok');
+      say("Sozlamalar saqlandi. Yo'lovchi formasi ochiq bo'lsa, hozir to'ldiraman.", 'ok');
+      filledForm = null;
     };
     document.body.appendChild(b);
   }
@@ -191,8 +195,8 @@
       await sleep(400);
       const opts = [...document.querySelectorAll('.ng-dropdown-panel .ng-option')]
         .filter((o) => !/saqlangan/i.test(txt(o)));
-      const want = (c.names[i] || '').toLowerCase();
-      const opt = want && opts.find((o) => txt(o).toLowerCase().includes(want) && !used.includes(txt(o)));
+      const want = norm(c.names[i] || '');
+      const opt = want && opts.find((o) => norm(txt(o)).includes(want) && !used.includes(txt(o)));
       if (!opt) {
         document.body.click();
         return `"${c.names[i]}" saqlangan yo'lovchilar orasida topilmadi`;
@@ -227,12 +231,37 @@
         'Tekshiring va "Joylarni band qilish" tugmasini O\'ZINGIZ bosing, keyin to\'lang.', warn ? 'err' : 'ok');
   }
 
+  // ------------------------------------------------ qo'lda ochilgan yo'lovchi formasini ham to'ldirish
+  let busy = false;
+  let filledForm = null;
+  function autoFillWatcher() {
+    setInterval(async () => {
+      if (busy || !cfg().names.length) return;
+      const box = [...document.querySelectorAll('.controls-btn .ng-select-container')].filter(visible)[0];
+      if (!box) { filledForm = null; return; }
+      const ln = [...document.querySelectorAll('input[formcontrolname="lastname"]')].filter(visible)[0];
+      if (!ln || ln.value || filledForm === box) return;
+      filledForm = box;
+      busy = true;
+      try {
+        say("Yo'lovchi ma'lumotlari to'ldirilmoqda…");
+        const warn = await fillPassengers();
+        const book = [...document.querySelectorAll('button')].find((b) => /band qilish/i.test(txt(b)) && visible(b));
+        if (book) { book.style.outline = '4px solid #f1c40f'; book.style.outlineOffset = '3px'; }
+        say(warn ? '⚠️ ' + warn : '✅ Yo\'lovchi tanlandi. Tekshiring va "Joylarni band qilish" ni o\'zingiz bosing.',
+            warn ? 'err' : 'ok');
+      } finally { busy = false; }
+    }, 1000);
+  }
+
   // ------------------------------------------------ asosiy
   async function run() {
     settingsButton();
     readHash();
     const task = getTask();
+    autoFillWatcher();
     if (!task) return;
+    busy = true;
     if (!loggedIn()) {
       say('Avval saytga kiring — kirgach, davom ettiraman.', 'err');
       if (!/\/auth\//.test(location.pathname)) { location.href = '/uz/auth/login'; return; }
@@ -252,6 +281,8 @@
     } catch (e) {
       clearTask();
       say('Xato: ' + e.message + '. Qolganini qo\'lda bajaring.', 'err');
+    } finally {
+      busy = false;
     }
   }
 
