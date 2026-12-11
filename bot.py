@@ -242,6 +242,20 @@ class TG:
                 return None
             raise
 
+    def delete(self, chat, ids):
+        """Xabarlarni o'chiradi; o'chirib bo'lmaganini (48 soatdan eski va h.k.) jim o'tkazib yuboradi."""
+        ids = sorted({int(i) for i in ids if i})
+        for k in range(0, len(ids), 100):
+            part = ids[k:k + 100]
+            try:
+                self.call("deleteMessages", chat_id=chat, message_ids=part)
+            except Exception:
+                for i in part:  # birortasi xalaqit bersa, bittalab
+                    try:
+                        self.call("deleteMessage", chat_id=chat, message_id=i)
+                    except Exception:
+                        pass
+
     def updates(self, timeout):
         res = self.call("getUpdates", offset=self.offset, timeout=timeout,
                         allowed_updates=["message", "callback_query"])
@@ -266,6 +280,8 @@ class Store:
         self.msg_id = None
         self.watches = []
         self.next_id = 1
+        self.ui = []        # o'chiriladigan bot xabarlari (menyu, kartalar, ogohlantirishlar)
+        self.swept = 0      # eski xabarlar bir marta tozalanganmi
         self.lock = threading.RLock()
         self.load()
 
@@ -293,12 +309,14 @@ class Store:
                 w["i"] = data.get("n", 1) + len(self.watches) + 100
             self.watches.append(w)
         self.next_id = max([data.get("n", 1)] + [w["i"] + 1 for w in self.watches])
+        self.ui = [int(x) for x in data.get("u", [])]
+        self.swept = data.get("c", 0)
         log(f"holat yuklandi: {len(self.watches)} ta kuzatuv")
 
     def save(self):
         with self.lock:
             text = STATE_MARK + "\n" + json.dumps(
-                {"n": self.next_id, "w": self.watches},
+                {"n": self.next_id, "c": self.swept, "u": self.ui[-60:], "w": self.watches},
                 ensure_ascii=False, separators=(",", ":"))
         if self.msg_id:
             try:
@@ -334,8 +352,11 @@ class Store:
         t = today().isoformat()
         with self.lock:
             before = len(self.watches)
+            gone = [w for w in self.watches if w["d"] < t]
             self.watches = [w for w in self.watches if w["d"] >= t]
-            return before != len(self.watches)
+        for w in gone:  # o'tib ketgan sananing xabarlarini ham o'chiramiz
+            self.tg.delete(self.chat, (w.get("nt") or []) + [w.get("m")])
+        return before != len(self.watches)
 
 
 def route_name(f, t):
@@ -367,6 +388,46 @@ class Bot:
         self.tg, self.rail, self.store, self.chat = tg, rail, store, chat
         self.draft = None   # kuzatuv yaratish jarayoni
         self.backoff = 0
+        self.block_mid = None  # "sayt blokladi" xabari
+
+    # ------------------------------------------------ toza chat
+    def send_ui(self, text, kb=None, silent=False):
+        """Keyingi harakatda o'chib ketadigan xabar yuboradi."""
+        mid = self.tg.send(self.chat, text, kb, silent=silent)["message_id"]
+        with self.store.lock:
+            self.store.ui.append(mid)
+        return mid
+
+    def clean(self, keep=()):
+        """Saqlanadiganlardan (qadalgan holat, bilet xabarlari, keep) boshqa hamma bot xabarini o'chiradi."""
+        keep = {k for k in keep if k}
+        with self.store.lock:
+            drop = [x for x in self.store.ui if x not in keep]
+            self.store.ui = [x for x in self.store.ui if x in keep]
+            for w in self.store.watches:
+                if w.get("m") in drop:
+                    w["m"] = None
+        if drop:
+            self.tg.delete(self.chat, drop)
+
+    def drop_watch_msgs(self, w):
+        ids = (w.get("nt") or []) + [w.get("m")]
+        with self.store.lock:
+            self.store.ui = [x for x in self.store.ui if x not in ids]
+        self.tg.delete(self.chat, ids)
+
+    def sweep(self, upto):
+        """Bir martalik: oxirgi ~1000 ta xabardan keraklilaridan boshqasini o'chiradi."""
+        keep = {self.store.msg_id}
+        for w in self.store.watches:
+            keep.update(w.get("nt") or [])
+        ids = [i for i in range(max(1, upto - 1000), upto + 1) if i not in keep]
+        self.tg.delete(self.chat, ids)
+        with self.store.lock:
+            self.store.ui = []
+            for w in self.store.watches:
+                w["m"] = None
+            self.store.swept = 1
 
     # ------------------------------------------------ ekranlar (matn + tugmalar)
     def main_menu(self):
@@ -482,7 +543,7 @@ class Bot:
                 return mid
             except RuntimeError as e:
                 log("edit xato, yangi xabar:", e)
-        return self.tg.send(self.chat, text, kb)["message_id"]
+        return self.send_ui(text, kb)
 
     def new_draft(self, f=None, t=None):
         td = today()
@@ -509,11 +570,25 @@ class Bot:
 
     def post_card(self, w, cur=None, err=None):
         text, kb = self.card(w, cur, err)
-        m = self.tg.send(self.chat, text, kb)
-        w["m"] = m["message_id"]
+        w["m"] = self.send_ui(text, kb)
 
     # ------------------------------------------------ tugmalar
     def on_callback(self, cq):
+        mid = cq["message"]["message_id"]
+        before = set(self.store.ui)
+        if mid not in before and not self.is_notice(mid):
+            with self.store.lock:  # eski versiyadan qolgan menyu ham hisobga olinsin
+                self.store.ui.append(mid)
+        self.handle_callback(cq)
+        # shu harakatda ko'rsatilgan xabar(lar)dan boshqa hamma eski menyu/kartani o'chiramiz
+        new = set(self.store.ui) - before
+        self.clean(keep=new | {mid})
+        self.store.save()
+
+    def is_notice(self, mid):
+        return any(mid in (w.get("nt") or []) for w in self.store.watches)
+
+    def handle_callback(self, cq):
         data = cq.get("data") or ""
         mid = cq["message"]["message_id"]
         try:
@@ -531,7 +606,9 @@ class Bot:
             return
         if data == "new":
             if len(st.watches) >= MAX_WATCHES:
-                self.tg.send(self.chat, f"Ko'pi bilan {MAX_WATCHES} ta kuzatuv. Avval birini to'xtating.")
+                text, kb = self.main_menu()
+                self.show(mid, (f"⚠️ Ko'pi bilan {MAX_WATCHES} ta kuzatuv. Avval birini to'xtating.\n\n"
+                                + text, kb))
                 return
             self.new_draft()
             self.show(mid, self.city_menu("Qayerdan?", "from"))
@@ -548,11 +625,18 @@ class Bot:
             return
         if data.startswith("stop:"):
             w = st.get(int(data[5:]))
+            note = ""
             if w:
+                notice = self.is_notice(mid)
+                if w.get("m") == mid:
+                    w["m"] = None  # shu karta menyuga aylanadi
                 st.remove(w["i"])
-                st.save()
-                self.tg.edit(self.chat, mid, f"⏹ Kuzatuv to'xtatildi: {watch_title(w)}")
-            self.tg.send(self.chat, *self.main_menu())
+                self.drop_watch_msgs(w)  # bilet xabarlari va karta
+                note = f"⏹ To'xtatildi: {watch_title(w)}\n\n"
+                if notice:
+                    mid = None
+            text, kb = self.main_menu()
+            self.show(mid, (note + text, kb))
             return
         if data.startswith("ref:"):
             w = st.get(int(data[4:]))
@@ -565,7 +649,7 @@ class Bot:
             if w:
                 self.new_draft(w["t"], w["f"])
                 self.draft["step"] = "dates"
-                self.tg.send(self.chat, *self.calendar_menu())
+                self.show(mid, self.calendar_menu())
             return
 
         if d is None:  # eski xabardagi tugma
@@ -680,16 +764,21 @@ class Bot:
     # ------------------------------------------------ matnli buyruqlar
     def on_message(self, m):
         text = (m.get("text") or "").strip()
-        if text.startswith("/check") or text.startswith("/list"):
+        self.tg.delete(self.chat, [m["message_id"]])  # foydalanuvchi yozgan buyruq ham qolmasin
+        self.clean()
+        self.draft = None
+        if text.startswith("/clean"):
+            self.sweep(m["message_id"])
+            self.send_ui(*self.main_menu())
+        elif text.startswith("/check") or text.startswith("/list"):
             for w in list(self.store.watches):
                 cur, err = self.refresh_watch(w)
                 self.post_card(w, cur, err)
-            self.store.save()
             if not self.store.watches:
-                self.tg.send(self.chat, *self.main_menu())
-            return
-        self.draft = None
-        self.tg.send(self.chat, *self.main_menu())
+                self.send_ui(*self.main_menu())
+        else:
+            self.send_ui(*self.main_menu())
+        self.store.save()
 
     # ------------------------------------------------ fon tekshiruvi
     def check_all(self):
@@ -729,7 +818,11 @@ class Bot:
                 kb = [[{"text": f"🛒 {o['num']} {CLASS_NAMES.get(o['cls'], o['cls'])} — band qilish",
                         "url": buy_link(w, o)}] for o in fresh[:4]]
                 kb.append([btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")])
-                self.tg.send(self.chat, text, kb)
+                old_nt = w.get("nt") or []
+                mid = self.tg.send(self.chat, text, kb)["message_id"]
+                w["nt"] = [mid]          # har kuzatuvda faqat eng so'nggi bilet xabari turadi
+                self.tg.delete(self.chat, old_nt)
+                changed = True
             time.sleep(random.uniform(0.5, 1.5))
         if changed:
             self.store.save()
@@ -739,15 +832,25 @@ class Bot:
             delay = random.choice(CHECK_INTERVALS) + random.uniform(-1, 1)
             try:
                 self.check_all()
-                if self.backoff:
-                    self.tg.send(self.chat, "✅ Sayt yana javob beryapti, kuzatish davom etmoqda.")
+                if self.backoff and self.block_mid:
+                    # ogohlantirish o'rniga qisqa xabar; keyingi harakatda o'chadi
+                    try:
+                        self.tg.edit(self.chat, self.block_mid, "✅ Sayt yana javob beryapti, kuzatish davom etmoqda.")
+                    except Exception:
+                        pass
+                    self.block_mid = None
                 self.backoff = 0
             except Blocked:
                 self.backoff = min(max(self.backoff * 2, 300), 3600)
                 log(f"429: {self.backoff} soniya kutaman")
+                msg = (f"⚠️ Sayt so'rovlarni vaqtincha blokladi. "
+                       f"{self.backoff // 60} daqiqa kutib, qayta urinaman.")
                 try:
-                    self.tg.send(self.chat, f"⚠️ Sayt so'rovlarni vaqtincha blokladi. "
-                                            f"{self.backoff // 60} daqiqa kutib, qayta urinaman.")
+                    if self.block_mid:
+                        self.tg.edit(self.chat, self.block_mid, msg)
+                    else:
+                        self.block_mid = self.send_ui(msg)
+                        self.store.save()
                 except Exception:
                     pass
                 delay = self.backoff
@@ -766,6 +869,7 @@ def main():
     tg.call("setMyCommands", commands=[
         {"command": "start", "description": "Asosiy menyu"},
         {"command": "check", "description": "Barcha kuzatuvlarni hozir tekshirish"},
+        {"command": "clean", "description": "Chatni tozalash"},
     ])
 
     if not TG_CHAT_ID:
@@ -787,8 +891,19 @@ def main():
     except Exception as e:
         # faqat muammo bo'lsa xabar beramiz
         log("start: saytga ulanib bo'lmadi:", e)
-        tg.send(chat, f"⚠️ Bot qayta ishga tushdi, lekin saytga ulanib bo'lmadi: {e}\n"
-                      f"Kuzatuvlar ({len(store.watches)} ta) davom etadi, sayt tiklanishi bilan tekshiraveradi.")
+        bot.send_ui(f"⚠️ Bot qayta ishga tushdi, lekin saytga ulanib bo'lmadi: {e}\n"
+                    f"Kuzatuvlar ({len(store.watches)} ta) davom etadi, sayt tiklanishi bilan tekshiraveradi.")
+        store.save()
+
+    if not store.swept:
+        # yangi versiyaga o'tganda bir marta: eski xabarlarni tozalaymiz
+        try:
+            probe = tg.send(chat, "🧹", silent=True)["message_id"]
+            bot.sweep(probe)
+            store.save()
+            log("eski xabarlar tozalandi")
+        except Exception as e:
+            log("tozalashda xato:", e)
 
     stop = threading.Event()
     threading.Thread(target=bot.checker_loop, args=(stop,), daemon=True).start()
@@ -817,7 +932,7 @@ def main():
                 except Exception as e:
                     log("ishlov xato:", repr(e))
                     try:
-                        tg.send(chat, f"Xato: {e}")
+                        bot.send_ui(f"Xato: {e}")
                     except Exception:
                         pass
         except Exception as e:
