@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Biletchi — tezkor to'ldirish
 // @namespace    biletchi
-// @version      1.1
+// @version      1.2
 // @updateURL    https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
 // @downloadURL  https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
 // @description  Bot xabaridagi "🛒 Sotib olish" tugmasidan keyin poyezd, vagon, joy va yo'lovchini o'zi tanlaydi. "Joylarni band qilish" va to'lovni o'zingiz bosasiz.
 // @match        https://eticket.uzrailpass.uz/*
-// @run-at       document-idle
+// @run-at       document-start
 // @grant        none
 // ==/UserScript==
 
@@ -93,6 +93,16 @@
 
   // ------------------------------------------------ 1-qadam: havoladan vazifani olish
   function readHash() {
+    // saytning o'z havolasi: /pages/controller?date=DD.MM.YYYY&f=..&t=..&number=..&cls=..
+    if (/\/pages\/controller/.test(location.pathname)) {
+      const q = new URLSearchParams(location.search);
+      const [d, mo, y] = (q.get('date') || '').split('.');
+      if (q.get('f') && q.get('t') && q.get('number') && y) {
+        setTask({ from: q.get('f'), to: q.get('t'), date: `${y}-${mo}-${d}`, train: q.get('number'),
+                  cls: q.get('cls') || '', ts: Date.now(), stage: 'cars' });
+      }
+      return;
+    }
     const m = location.hash.match(/tt=([^&]+)/);
     if (!m) return;
     const [from, to, date, train, cls] = decodeURIComponent(m[1]).split(',');
@@ -257,7 +267,6 @@
   // ------------------------------------------------ asosiy
   async function run() {
     settingsButton();
-    readHash();
     const task = getTask();
     autoFillWatcher();
     if (!task) return;
@@ -271,9 +280,10 @@
     try {
       if (/cars-page/.test(location.pathname)) {
         await doCars(task);
-      } else if (task.stage === 'cars' && /trains-page/.test(location.pathname)) {
-        // sayt o'zi cars-page ga o'tkazadi
-        const ok = await waitFor(() => /cars-page/.test(location.pathname), 8000);
+      } else if (task.stage === 'cars') {
+        // sayt o'zi poyezdni topib cars-page ga o'tkazadi
+        say(`${task.train} poyezdi ochilmoqda…`);
+        const ok = await waitFor(() => /cars-page/.test(location.pathname), 15000);
         if (ok) await doCars(task); else await doSearch(task);
       } else {
         await doSearch(task);
@@ -286,5 +296,7 @@
     }
   }
 
-  run();
+  readHash(); // sahifa yuklanishidan oldin: sayt manzilni o'zgartirib ulgurmasin
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
+  else run();
 })();
