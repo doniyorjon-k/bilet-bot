@@ -1,4 +1,4 @@
-# Bilet kuzatuvchi bot (tugmali)
+# Bilet kuzatuvchi bot
 
 Bot eticket.uzrailpass.uz saytini har 10–20 soniyada tekshiradi. Siz tanlagan sanada
 yangi joy paydo bo'lsa yoki joylar ko'paysa, Telegram'ga xabar yuboradi.
@@ -24,20 +24,35 @@ yangi joy paydo bo'lsa yoki joylar ko'paysa, Telegram'ga xabar yuboradi.
    Bir daqiqadan keyin bot ishga tushadi va bir necha soniyada buyruqlaringizga javob beradi.
 
 ## 3. Foydalanish (Telegram'da)
-Botga `/start` yozing. Hammasi tugmalar orqali:
+Bot hamma uchun ochiq: kim `/start` yozsa, o'z kuzatuvlarini ochadi va o'z xabarlarini oladi.
+Hammasi tugmalar orqali:
 1. **➕ Yangi kuzatuvni boshlash** → qayerdan → qayerga
-2. Kalendardan bir yoki bir nechta sanani belgilang → **Davom etish**
+2. Kalendar: kunlarni bittalab bosing yoki **↔️ Oraliqni belgilash** → boshlang'ich va oxirgi kun
+   (ko'pi bilan 7 kun). Hammasi **bitta** kuzatuv bo'ladi → **Davom etish**
 3. Poyezdlarni belgilang (hech biri belgilanmasa, hammasi kuzatiladi)
-4. **⚙️ Filtrlar** (ixtiyoriy): vagon turi, faqat pastki joy, maks. narx, kamida joy soni
-5. **▶️ Kuzatuvni boshlash**
+4. **🔁 Qaytish ham kerak** (ixtiyoriy): qaytish sanalarini tanlang. Shunda xabar faqat
+   ikkala yo'nalishda ham joy bo'lganda keladi.
+5. **⚙️ Filtrlar** (ixtiyoriy): vagon turi, jo'nash vaqti (ertalab/kunduzi/kechqurun/tunda),
+   faqat pastki joy, maks. narx, kamida joy soni, "joy kam qoldi" xabari
+6. **▶️ Kuzatuvni boshlash**
 
-Har bir sana uchun holat kartasi chiqadi: to'xtatish, yangilash, saytga o'tish,
-qaytish yo'nalishini qo'shish. Yangi joy chiqsa 🎉 xabar keladi.
-`/check` — barcha kuzatuvlarni hozir tekshirish.
+Kuzatuv kartasida: **✏️ O'zgartirish** (sana, poyezd, qaytish, filtrlarni joyida o'zgartirish),
+yangilash, to'xtatish, saytni ochish, teskari yo'nalish.
 
-Kuzatuvlar ro'yxati GitHub serverida (Actions cache) saqlanadi, chatda hech narsa qadalmaydi.
-Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, "🎉 Yangi bilet ochildi!" xabarlari esa
-doim qoladi.
+Xabarlar:
+- 🎉 **Yangi bilet ochildi** — yangi joy chiqdi yoki ko'paydi
+- ⏳ **Joy kam qoldi** — joylar 3 tadan kamga tushdi (filtrlarda o'chirsa bo'ladi)
+
+Har bir foydalanuvchi 5 tagacha kuzatuv ocha oladi (admin 12 ta). Bir xil yo'nalish va sanani
+bir necha kishi kuzatsa, saytga bitta so'rov yuboriladi.
+`/check` — o'z kuzatuvlaringizni hozir tekshirish.
+
+**Admin** (`TG_CHAT_ID`): menyuda **📊 Statistika** tugmasi va `/stats` buyrug'i —
+foydalanuvchilar, faol kuzatuvlar, yuborilgan xabarlar, saytga so'rovlar va bloklar,
+mashhur yo'nalishlar. Sayt bloklagani haqidagi ogohlantirishlar faqat adminga keladi.
+
+Ma'lumotlar GitHub serverida (Actions cache) saqlanadi, chatda hech narsa qadalmaydi.
+Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, bilet xabarlari esa doim qoladi.
 O'tib ketgan sanalar o'zi o'chadi.
 
 
