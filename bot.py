@@ -768,10 +768,7 @@ class Bot:
         self.tg.delete(self.chat, [m["message_id"]])  # foydalanuvchi yozgan buyruq ham qolmasin
         self.clean()
         self.draft = None
-        if text.startswith("/clean"):
-            self.sweep(m["message_id"])
-            self.send_ui(*self.main_menu())
-        elif text.startswith("/check") or text.startswith("/list"):
+        if text.startswith("/check") or text.startswith("/list"):
             for w in list(self.store.watches):
                 cur, err = self.refresh_watch(w)
                 self.post_card(w, cur, err)
@@ -869,7 +866,6 @@ def main():
     tg.call("setMyCommands", commands=[
         {"command": "start", "description": "Asosiy menyu"},
         {"command": "check", "description": "Barcha kuzatuvlarni hozir tekshirish"},
-        {"command": "clean", "description": "Chatni tozalash"},
     ])
 
     if not TG_CHAT_ID:

@@ -37,7 +37,7 @@ qaytish yo'nalishini qo'shish. Yangi joy chiqsa 🎉 xabar keladi.
 
 Kuzatuvlar ro'yxati GitHub serverida (Actions cache) saqlanadi, chatda hech narsa qadalmaydi.
 Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, "🎉 Yangi bilet ochildi!" xabarlari esa
-doim qoladi. `/clean` — chatni qo'lda tozalash.
+doim qoladi.
 O'tib ketgan sanalar o'zi o'chadi.
 
 
