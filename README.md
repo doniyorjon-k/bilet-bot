@@ -47,8 +47,8 @@ pastki joyni) belgilaydi → saqlangan yo'lovchini tanlaydi. Oxirida sariq ramka
 
 O'rnatish (kompyuterdagi Chrome, bir marta):
 1. Chrome Web Store'dan **Tampermonkey** kengaytmasini o'rnating.
-2. Chrome'da `chrome://extensions` → o'ng yuqorida **Developer mode** ni yoqing
-   (Tampermonkey shuni talab qiladi).
+2. Chrome'da `chrome://extensions` → Tampermonkey → **Details** → **Allow User Scripts**
+   tugmasini yoqing (eski Chrome'larda buning o'rniga o'ng yuqoridagi **Developer mode**).
 3. Shu havolani oching va **Install** ni bosing:
    https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
 4. eticket.uzrailpass.uz ga kiring (login). O'ng tomonda **⚙️ Biletchi** tugmasi chiqadi:
