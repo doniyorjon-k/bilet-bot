@@ -783,12 +783,12 @@ def main():
     try:
         t0 = time.time()
         rail.trains("2900000", "2900750", today())
-        status = f"sayt javob beryapti ({time.time() - t0:.1f} s)"
+        log("start:", f"sayt javob beryapti ({time.time() - t0:.1f} s)")
     except Exception as e:
-        status = f"⚠️ saytga ulanib bo'lmadi: {e}"
-    log("start:", status)
-    tg.send(chat, f"🤖 Bot ishga tushdi: {status}.\nKuzatilmoqda: {len(store.watches)} ta. /start",
-            silent=True)
+        # faqat muammo bo'lsa xabar beramiz
+        log("start: saytga ulanib bo'lmadi:", e)
+        tg.send(chat, f"⚠️ Bot qayta ishga tushdi, lekin saytga ulanib bo'lmadi: {e}\n"
+                      f"Kuzatuvlar ({len(store.watches)} ta) davom etadi, sayt tiklanishi bilan tekshiraveradi.")
 
     stop = threading.Event()
     threading.Thread(target=bot.checker_loop, args=(stop,), daemon=True).start()
