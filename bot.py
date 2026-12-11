@@ -363,6 +363,17 @@ def main():
 
     chat = int(TG_CHAT_ID)
     store = Store(tg, chat)
+    # ishga tushganda sayt ochilishini tekshirish
+    try:
+        t0 = time.time()
+        n = len(rail.trains("tq", date.today()))
+        status = f"sayt javob beryapti ({time.time() - t0:.1f} s)"
+    except Exception as e:
+        status = f"⚠️ saytga ulanib bo'lmadi: {e}"
+    log("start:", status)
+    if not os.environ.get("QUIET_START"):
+        tg.send(chat, f"🤖 Bot ishga tushdi: {status}.\n"
+                      f"Kuzatilmoqda: {len(store.watches)} ta. /help")
     started = time.time()
     next_check = 0.0
     backoff = 0  # 429 dan keyingi kutish (soniya), har safar ikki barobar
