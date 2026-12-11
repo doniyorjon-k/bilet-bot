@@ -38,6 +38,30 @@ qaytish yo'nalishini qo'shish. Yangi joy chiqsa 🎉 xabar keladi.
 Ro'yxat chatdagi qadalgan "⚙️ BOT HOLATI" xabarida saqlanadi. Uni o'chirmang.
 O'tib ketgan sanalar o'zi o'chadi.
 
+
+## 4. Tezkor band qilish (brauzer qo'shimchasi)
+Bot xabaridagi **🛒 … — band qilish** tugmasini bosganingizda sayt ochiladi va
+qo'shimcha o'zi: poyezdni topadi → kerakli vagonni ochadi → bo'sh joyni (xohlasangiz
+pastki joyni) belgilaydi → saqlangan yo'lovchini tanlaydi. Oxirida sariq ramkali
+**"Joylarni band qilish"** tugmasini va to'lovni **o'zingiz** bosasiz.
+
+O'rnatish (kompyuterdagi Chrome, bir marta):
+1. Chrome Web Store'dan **Tampermonkey** kengaytmasini o'rnating.
+2. Chrome'da `chrome://extensions` → o'ng yuqorida **Developer mode** ni yoqing
+   (Tampermonkey shuni talab qiladi).
+3. Shu havolani oching va **Install** ni bosing:
+   https://raw.githubusercontent.com/doniyorjon-k/bilet-bot/main/biletchi.user.js
+4. eticket.uzrailpass.uz ga kiring (login). O'ng tomonda **⚙️ Biletchi** tugmasi chiqadi:
+   bosib, "saqlangan yo'lovchilar" ro'yxatidagi ismlarni vergul bilan yozing
+   (masalan: `Doniyorjon Kuchkarov`). Nechta ism yozsangiz, shuncha joy tanlanadi.
+   Ism yozilmasa, 1 ta joy tanlanadi va yo'lovchini o'zingiz tanlaysiz.
+5. Telegram xabaridagi tugmani shu Chrome'da ochilishi uchun Telegram Desktop'dan bosing
+   (Chrome standart brauzer bo'lishi kerak).
+
+Eslatma: yo'lovchi saytda avval kamida bir marta bilet olingan bo'lsa, "saqlangan
+yo'lovchilar" ro'yxatida bo'ladi. Saytda kirilgan bo'lishingiz kerak; kirilmagan bo'lsa,
+qo'shimcha kirish sahifasini ochadi va kirganingizdan keyin davom etadi.
+
 ## Bilish kerak
 - Har ~6 soatda bot 1–2 daqiqaga to'xtab, qayta yonadi. Bu GitHub'ning cheklovi.
 - GitHub ba'zan rejadagi ishga tushirishni kechiktiradi. Bot javob bermay qolsa,

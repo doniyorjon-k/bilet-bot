@@ -177,6 +177,13 @@ def offers(trains, flt=None, only=None):
     return out
 
 
+def buy_link(w, o):
+    """Brauzerdagi Biletchi skripti uchun havola: poyezd va vagonni o'zi ochadi."""
+    from urllib.parse import quote
+    task = ",".join([w["f"], w["t"], w["d"], o["num"], o["cls"]])
+    return f"{BUY_URL}#tt={quote(task, safe='')}"
+
+
 def offer_text(o):
     cls = o["cls"]
     nice = CLASS_NAMES.get(cls)
@@ -718,8 +725,9 @@ class Bot:
                         f"<b>Sana:</b> {w['d']}\n"
                         f"<b>Yo'nalish:</b> {route_name(w['f'], w['t'])}\n\n"
                         + "\n\n".join(offer_text(o) for o in fresh[:6]))
-                kb = [[{"text": "🛒 Sotib olish", "url": BUY_URL}],
-                      [btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")]]
+                kb = [[{"text": f"🛒 {o['num']} {CLASS_NAMES.get(o['cls'], o['cls'])} — band qilish",
+                        "url": buy_link(w, o)}] for o in fresh[:4]]
+                kb.append([btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")])
                 self.tg.send(self.chat, text, kb)
             time.sleep(random.uniform(0.5, 1.5))
         if changed:
