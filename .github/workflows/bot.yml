@@ -1,0 +1,27 @@
+name: bilet-bot
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # har 30 daqiqada tekshiradi: bot ishlamayotgan bo'lsa, qayta yoqadi
+  workflow_dispatch:          # "Run workflow" tugmasi bilan qo'lda yoqish
+
+concurrency:
+  group: bilet-bot
+  cancel-in-progress: false   # bir vaqtda faqat bitta nusxa ishlaydi
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python bot.py
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          CHECK_INTERVAL: "10,15,20"   # soniya; har safar tasodifan bittasi
+          MAX_RUNTIME: "20700"   # 5 soat 45 daqiqa, keyin navbatdagi nusxa davom ettiradi
