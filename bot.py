@@ -178,10 +178,10 @@ def offers(trains, flt=None, only=None):
 
 
 def buy_link(w, o):
-    """Saytning o'z havolasi: poyezdni topib, vagon tanlash sahifasini ochadi (Biletchi bo'lsa, joy va yo'lovchini ham)."""
+    """Saytning o'z havolasi: poyezdni topib, vagon tanlash sahifasini ochadi."""
     from urllib.parse import quote
     y, m, d = w["d"].split("-")
-    q = f"date={d}.{m}.{y}&f={w['f']}&t={w['t']}&number={quote(o['num'])}&cls={quote(o['cls'])}"
+    q = f"date={d}.{m}.{y}&f={w['f']}&t={w['t']}&number={quote(o['num'])}"
     return f"{SITE}/uz/pages/controller?{q}"
 
 
