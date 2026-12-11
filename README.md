@@ -1,4 +1,4 @@
-# Bilet kuzatuvchi bot (Toshkent Shimoliy ⇄ Qarshi)
+# Bilet kuzatuvchi bot (tugmali)
 
 Bot eticket.uzrailpass.uz saytini har 10–20 soniyada tekshiradi. Siz tanlagan sanada
 yangi joy paydo bo'lsa yoki joylar ko'paysa, Telegram'ga xabar yuboradi.
@@ -24,10 +24,16 @@ yangi joy paydo bo'lsa yoki joylar ko'paysa, Telegram'ga xabar yuboradi.
    Bir daqiqadan keyin bot ishga tushadi va bir necha soniyada buyruqlaringizga javob beradi.
 
 ## 3. Foydalanish (Telegram'da)
-- `/add 18.12 tq` — Toshkent Shimoliy → Qarshi, 18-dekabr
-- `/add 20.12 qt` — Qarshi → Toshkent Shimoliy
-- `/add 18.12 19.12 20.12 tq` — bir yo'la bir nechta sana
-- `/list` — ro'yxat, `/del 2` — o'chirish, `/check` — hozirgi joylar
+Botga `/start` yozing. Hammasi tugmalar orqali:
+1. **➕ Yangi kuzatuvni boshlash** → qayerdan → qayerga
+2. Kalendardan bir yoki bir nechta sanani belgilang → **Davom etish**
+3. Poyezdlarni belgilang (hech biri belgilanmasa, hammasi kuzatiladi)
+4. **⚙️ Filtrlar** (ixtiyoriy): vagon turi, faqat pastki joy, maks. narx, kamida joy soni
+5. **▶️ Kuzatuvni boshlash**
+
+Har bir sana uchun holat kartasi chiqadi: to'xtatish, yangilash, saytga o'tish,
+qaytish yo'nalishini qo'shish. Yangi joy chiqsa 🎉 xabar keladi.
+`/check` — barcha kuzatuvlarni hozir tekshirish.
 
 Ro'yxat chatdagi qadalgan "⚙️ BOT HOLATI" xabarida saqlanadi. Uni o'chirmang.
 O'tib ketgan sanalar o'zi o'chadi.
@@ -40,7 +46,7 @@ O'tib ketgan sanalar o'zi o'chadi.
   o'chirib qo'yadi. Actions sahifasida "Enable" tugmasi chiqadi.
 - O'z kompyuteringizda sinash:
   `pip install requests && TG_TOKEN=... TG_CHAT_ID=... python3 bot.py`
-  Telegram'siz tezkor sinov: `python3 bot.py --test 18.12 tq`
+  Telegram'siz tezkor sinov: `python3 bot.py --test 25.12.2026 Toshkent Qarshi`
 - Tekshirish oralig'i `bot.yml` dagi `CHECK_INTERVAL` bilan sozlanadi. Standart `10,15,20`:
   har safar shulardan biri tasodifan tanlanadi. Sayt bloklasa (429), bot o'zi
   5 daqiqadan 1 soatgacha kutadi va sizga xabar beradi. Tez-tez bloklansa,
