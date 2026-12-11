@@ -37,8 +37,8 @@ CLASS_NAMES = {
 }
 STATE_MARK = "⚙️ BOT HOLATI — o'chirmang, qadab qo'ying"
 
-TG_TOKEN = os.environ.get("TG_TOKEN", "")
-TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
+TG_TOKEN = "".join(os.environ.get("TG_TOKEN", "").split())  # bo'sh joy/qatorlarni olib tashlash
+TG_CHAT_ID = "".join(os.environ.get("TG_CHAT_ID", "").split())
 CHECK_INTERVALS = [max(5, int(x)) for x in
                    os.environ.get("CHECK_INTERVAL", "10,15,20").split(",") if x.strip()]
 MAX_RUNTIME = int(os.environ.get("MAX_RUNTIME", "0"))
@@ -138,7 +138,15 @@ class TG:
         self.offset = 0
 
     def call(self, method, **params):
-        r = requests.post(self.base + method, json=params, timeout=40)
+        for attempt in range(5):
+            try:
+                r = requests.post(self.base + method, json=params, timeout=40)
+                break
+            except requests.RequestException as e:
+                if attempt == 4:
+                    raise
+                log(f"Telegram {method} ulanish xatosi, qayta urinaman:", type(e).__name__)
+                time.sleep(3 * (attempt + 1))
         j = r.json()
         if not j.get("ok"):
             raise RuntimeError(f"Telegram {method}: {j.get('description')}")
