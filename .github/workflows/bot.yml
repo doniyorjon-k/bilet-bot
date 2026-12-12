@@ -2,12 +2,21 @@ name: bilet-bot
 
 on:
   schedule:
-    - cron: "*/30 * * * *"   # har 30 daqiqada tekshiradi: bot ishlamayotgan bo'lsa, qayta yoqadi
+    - cron: "*/30 * * * *"   # zaxira: GitHub buni ko'pincha kechiktiradi, asosiysi pastdagi o'z-o'zini yoqish
   workflow_dispatch:          # "Run workflow" tugmasi bilan qo'lda yoqish
+    inputs:
+      runtime:
+        description: "Necha soniya ishlasin (sinov uchun)"
+        required: false
+        default: "20700"
 
 concurrency:
   group: bilet-bot
   cancel-in-progress: false   # bir vaqtda faqat bitta nusxa ishlaydi
+
+permissions:
+  contents: read
+  actions: write   # navbatdagi ishga tushirishni o'zi boshlashi uchun
 
 jobs:
   run:
@@ -30,9 +39,16 @@ jobs:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           CHECK_INTERVAL: "10,15,20"   # soniya; har safar tasodifan bittasi
-          MAX_RUNTIME: "20700"   # 5 soat 45 daqiqa, keyin navbatdagi nusxa davom ettiradi
+          MAX_RUNTIME: ${{ inputs.runtime || '20700' }}   # 5 soat 45 daqiqa, keyin navbatdagi nusxa davom ettiradi
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: state
           key: bilet-state-${{ github.run_id }}-${{ github.run_attempt }}
+      # bot 6 soatdan keyin to'xtaganda navbatdagi nusxani darhol o'zi yoqadi
+      # (qo'lda bekor qilinsa (cancel) — yoqmaydi)
+      - name: Navbatdagi nusxani yoqish
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run bilet-bot --repo "${{ github.repository }}" --ref main
