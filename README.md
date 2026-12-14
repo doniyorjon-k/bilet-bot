@@ -60,36 +60,54 @@ Quyidagi 1–2 bo'limlar GitHub Actions'da ishlatish yo'riqnomasi (eski usul).
    Bir daqiqadan keyin bot ishga tushadi va bir necha soniyada buyruqlaringizga javob beradi.
 
 ## 3. Foydalanish (Telegram'da)
-Bot hamma uchun ochiq: kim `/start` yozsa, o'z kuzatuvlarini ochadi va o'z xabarlarini oladi.
-Hammasi tugmalar orqali:
-1. **➕ Yangi kuzatuvni boshlash** → qayerdan → qayerga
-2. Kalendar: kunlarni bittalab bosing yoki **↔️ Oraliqni belgilash** → boshlang'ich va oxirgi kun
-   (ko'pi bilan 7 kun). Hammasi **bitta** kuzatuv bo'ladi → **Davom etish**
+Bot hamma uchun ochiq: kim `/start` yozsa, tilni tanlaydi (o'zbekcha / ruscha) va o'z
+kuzatuvlarini ochadi. Hammasi tugmalar orqali.
+
+**Asosiy menyu** (eng kerakli narsalar tepada):
+- 🟩 **➕ Yangi kuzatuv** — asosiy vazifa
+- **🔍 Hozir qidirish** — kuzatuvsiz, shu zahoti qaysi poyezdlarda joy bor
+- 🟦 **🔎 kuzatuvlaringiz**
+- **⭐ sevimli yo'nalishlar** (kuzatilmayotganlari, 2 tagacha) — bir bosishda kalendar
+- **🔄 Hammasini tekshirish**, **⚙️ Boshqa** (taklif yozish, yordam, til, sevimlilarni tozalash;
+  adminda Statistika va E'lon)
+
+Ranglar: 🟩 yashil — oldinga/asosiy harakat (boshlash, davom etish, band qilish),
+🟦 ko'k — tanlangan narsa, 🟥 qizil — o'chiradigan harakat (to'xtatish, tozalash).
+
+**Kuzatuv:**
+1. Qayerdan → qayerga (⭐ sevimlilar eng tepada)
+2. Kalendar: kunlarni bosing yoki **↔️ Oraliq** (ko'pi bilan 7 kun) → **Davom etish**
 3. Poyezdlarni belgilang (hech biri belgilanmasa, hammasi kuzatiladi)
-4. **🔁 Qaytish ham kerak** (ixtiyoriy): qaytish sanalarini tanlang. Shunda xabar faqat
-   ikkala yo'nalishda ham joy bo'lganda keladi.
-5. **⚙️ Filtrlar** (ixtiyoriy): vagon turi, jo'nash vaqti (ertalab/kunduzi/kechqurun/tunda),
-   faqat pastki joy, maks. narx, kamida joy soni, "joy kam qoldi" xabari
+4. **🔁 Qaytish ham kerak** (ixtiyoriy): xabar faqat ikkala yo'nalishda joy bo'lsa keladi
+5. **⚙️ Filtrlar** (ixtiyoriy): vagon turi, jo'nash vaqti, pastki joy, maks. narx, kamida joy,
+   "joy kam qoldi" xabari
 6. **▶️ Kuzatuvni boshlash**
 
-Kuzatuv kartasida: **✏️ O'zgartirish** (sana, poyezd, qaytish, filtrlarni joyida o'zgartirish),
-yangilash, to'xtatish, saytni ochish, teskari yo'nalish.
+Kartada: 🛒 band qilish (joy bo'lsa), 🔄 yangilash, ✏️ o'zgartirish, 🔁 teskari yo'nalish,
+⏹ to'xtatish (tasdiq so'raydi).
 
-Xabarlar:
+**🔍 Hozir qidirish:** yo'nalish → sana (Bugun/Ertaga/Indinga yoki kalendar) → poyezdlar,
+vagon turlari, joylar soni va narxlar. ◀️ ▶️ bilan qo'shni kunlar, 🔁 teskari yo'nalish,
+🛒 band qilish, **👁 Shu sanani kuzatish** — natijadan to'g'ridan-to'g'ri kuzatuvga.
+
+**⭐ Sevimli yo'nalishlar** o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
+eng ko'p ishlatilgani birinchi.
+
+Xabarlar (chatdan o'chmaydi):
 - 🎉 **Yangi bilet ochildi** — yangi joy chiqdi yoki ko'paydi
-- ⏳ **Joy kam qoldi** — joylar 3 tadan kamga tushdi (filtrlarda o'chirsa bo'ladi)
+- ⏳ **Joy kam qoldi** — joylar 3 tadan kamga tushdi
+- ⏰ **Kuzatuv tugadi** — sanalar o'tib ketdi; **📅 Yangi sana tanlash** (yo'nalish va filtrlar
+  saqlanadi) yoki **🔍 Hozir qidirish**
+- 💬 admin javobi, 📣 e'lonlar
 
 Har bir foydalanuvchi 5 tagacha kuzatuv ocha oladi (admin 12 ta). Bir xil yo'nalish va sanani
-bir necha kishi kuzatsa, saytga bitta so'rov yuboriladi.
-`/check` — o'z kuzatuvlaringizni hozir tekshirish.
+bir necha kishi kuzatsa, saytga bitta so'rov yuboriladi. Buyruqlar: `/start`, `/check`, `/help`.
 
-**Admin** (`TG_CHAT_ID`): menyuda **📊 Statistika** tugmasi va `/stats` buyrug'i —
-foydalanuvchilar, faol kuzatuvlar, yuborilgan xabarlar, saytga so'rovlar va bloklar,
-mashhur yo'nalishlar. Sayt bloklagani haqidagi ogohlantirishlar faqat adminga keladi.
+**Admin** (`TG_CHAT_ID`): **⚙️ Boshqa** ichida 📊 Statistika (`/stats`) va 📣 E'lon yuborish;
+foydalanuvchi takliflari ↩️ Javob yozish tugmasi bilan keladi. Sayt bloklashi, xarajat va
+avto-yangilanish ogohlantirishlari faqat adminga.
 
-Ma'lumotlar GitHub serverida (Actions cache) saqlanadi, chatda hech narsa qadalmaydi.
 Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, bilet xabarlari esa doim qoladi.
-O'tib ketgan sanalar o'zi o'chadi.
 
 
 ## 4. Band qilish tugmasi

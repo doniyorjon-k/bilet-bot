@@ -251,7 +251,7 @@ def offer_text(o, lg="uz"):
         seats += T(lg, "seats_lu", l=o["lower"], u=o["upper"])
     return (f"<b>{o['num']} ({o['brand']})</b>\n"
             f"<i>{o['dep']} → {o['arv']}</i>\n"
-            f"├── {T(lg, 'car')}: {o['ctype']}\n"
+            f"├── {T(lg, 'car')}: {ctype_name(o['ctype'], lg)}\n"
             f"├── {T(lg, 'cls')}: {cls}{f' ({nm(nice, lg)})' if nice else ''}\n"
             f"├── <b>{seats}</b>\n"
             f"└── {money(o['price'], lg)}")
@@ -352,6 +352,8 @@ WEEKDAYS = {"uz": ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"],
 # filtr va xizmat turlari nomlari (kalit — o'zbekcha nom)
 NAMES_RU = {"O'rindiqli": "Сидячий", "Plaskart": "Плацкарт", "Kupe": "Купе", "SV": "СВ",
             "Lyuks": "Люкс", "Biznes": "Бизнес", "Ekonom": "Эконом"}
+WEEKDAYS_FULL = {"uz": ["dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba", "yakshanba"],
+                 "ru": ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]}
 SLOTS_RU = {"": "Не важно", "m": "Утро 05–12", "d": "День 12–18", "e": "Вечер 18–24",
             "n": "Ночь 00–05"}
 
@@ -362,8 +364,11 @@ TXT = {
               "Сообщу, как только на eticket.uzrailpass.uz появятся свободные места."),
     "n_watches": ("Kuzatuvlaringiz: <b>{n} ta</b>. Ochish uchun bosing.",
                   "Ваши отслеживания: <b>{n}</b>. Нажмите, чтобы открыть."),
-    "no_watches": ("Hozircha kuzatuv yo'q. Boshlash uchun pastdagi tugmani bosing 👇",
-                   "Пока нет отслеживаний. Нажмите кнопку ниже, чтобы начать 👇"),
+    "no_watches": ("Hozircha kuzatuv yo'q. Kuzatuv boshlang — joy chiqishi bilan xabar beraman. "
+                   "Yoki 🔍 hozir qaysi poyezdlarda joy borligini ko'ring 👇",
+                   "Пока нет отслеживаний. Начните отслеживание — сообщу, как только появятся места. "
+                   "Или 🔍 посмотрите, где места есть прямо сейчас 👇"),
+    "b_quick": ("🔍 Hozir qidirish", "🔍 Поиск сейчас"),
     "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
     "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
     "b_more": ("⚙️ Boshqa", "⚙️ Ещё"),
@@ -385,6 +390,9 @@ TXT = {
              "• 🔁 Qaytish bilan: ikkala tomonda ham joy bo'lsa xabar beradi\n"
              "• ⏳ Joy {low} tadan kam qolsa ogohlantiradi\n"
              "• Bir kishiga {n} tagacha kuzatuv\n\n"
+             "<b>🔍 Hozir qidirish</b> — kuzatuvsiz, shu zahoti qaysi poyezdlarda joy borligini ko'rsatadi.\n"
+             "<b>⭐ Sevimli yo'nalishlar</b> — tez-tez tanlaganlaringiz menyuda turadi, bir bosishda tanlanadi.\n"
+             "<b>⏰</b> Kuzatuv sanalari o'tib ketsa, xabar beraman va yangi sanaga qo'yishni taklif qilaman.\n\n"
              "Bilet sotib olish va to'lov saytning o'zida qilinadi — bot faqat xabar beradi.",
              "❓ <b>Как работает бот</b>\n\n"
              "1. <b>➕ Новое отслеживание</b> — выберите откуда, куда и дату(ы).\n"
@@ -395,7 +403,42 @@ TXT = {
              "• 🔁 С обратным билетом: сообщу, когда места есть в обе стороны\n"
              "• ⏳ Предупрежу, если мест осталось {low} или меньше\n"
              "• До {n} отслеживаний на человека\n\n"
+             "<b>🔍 Поиск сейчас</b> — без отслеживания, сразу покажет, в каких поездах есть места.\n"
+             "<b>⭐ Избранные направления</b> — частые маршруты стоят в меню, выбираются одним нажатием.\n"
+             "<b>⏰</b> Когда даты отслеживания пройдут, сообщу и предложу поставить на новую дату.\n\n"
              "Покупка и оплата билета — на самом сайте, бот только уведомляет."),
+    # tezkor qidiruv
+    "q_date": ("🔍 <b>{r}</b>\nQaysi sanaga qidiray?", "🔍 <b>{r}</b>\nНа какую дату искать?"),
+    "today": ("Bugun", "Сегодня"),
+    "tomorrow": ("Ertaga", "Завтра"),
+    "after": ("Indinga", "Послезавтра"),
+    "q_head": ("🔍 <b>{r}</b>\n📅 {d}", "🔍 <b>{r}</b>\n📅 {d}"),
+    "q_seats": ("{n} joy", "мест: {n}"),
+    "q_none": ("😔 Bu sanada bo'sh joy yo'q.", "😔 На эту дату свободных мест нет."),
+    "q_notrains": ("Bu sanada poyezd topilmadi.", "На эту дату поезда не найдены."),
+    "q_full": ("Joy yo'q: {s}", "Мест нет: {s}"),
+    "q_more": ("… yana {n} ta poyezd", "… ещё поездов: {n}"),
+    "q_err": ("⚠️ Sayt hozir javob bermadi. Birozdan keyin qayta urinib ko'ring.",
+              "⚠️ Сайт сейчас не отвечает. Попробуйте чуть позже."),
+    "q_hint_none": ("👇 Kuzatuvni boshlasangiz, joy chiqishi bilan xabar beraman.",
+                    "👇 Начните отслеживание — сообщу, как только появятся места."),
+    "q_hint_some": ("👇 🛒 tugmasi saytda o'sha poyezdni ochadi. Joy tugab qolsa, kuzatuv qo'ying.",
+                    "👇 Кнопка 🛒 откроет этот поезд на сайте. Если места кончатся — поставьте отслеживание."),
+    "q_time": ("<i>Tekshirildi: {t}</i>", "<i>Проверено: {t}</i>"),
+    "b_q_watch": ("👁 Shu sanani kuzatish", "👁 Отслеживать эту дату"),
+    "b_q_cal": ("📅 Boshqa sana", "📅 Другая дата"),
+    "b_retry": ("🔄 Qayta urinish", "🔄 Повторить"),
+    "buy_tr": ("🛒 {num} · {t} — band qilish", "🛒 {num} · {t} — забронировать"),
+    # sevimlilar
+    "fav_hint": ("⭐ — siz tez-tez tanlagan yo'nalishlar", "⭐ — ваши частые направления"),
+    "b_fav_clear": ("🧹 Sevimli yo'nalishlarni tozalash", "🧹 Очистить избранные направления"),
+    "fav_cleared": ("✅ Sevimli yo'nalishlar tozalandi.\n\n", "✅ Избранные направления очищены.\n\n"),
+    # kuzatuv tugadi
+    "ended": ("⏰ <b>Kuzatuv tugadi</b>\n\n{w}\n\nBarcha sanalar o'tib ketdi. Boshqa sanaga kuzatuv qo'yaymi?",
+              "⏰ <b>Отслеживание завершено</b>\n\n{w}\n\nВсе даты прошли. Поставить отслеживание на другую дату?"),
+    "b_renew": ("📅 Yangi sana tanlash", "📅 Выбрать новую дату"),
+    "renew_note": ("Yo'nalish va filtrlar oldingi kuzatuvdan olindi.",
+                   "Направление и фильтры взяты из прошлого отслеживания."),
     "choose_lang": ("🌐 Tilni tanlang / Выберите язык", "🌐 Tilni tanlang / Выберите язык"),
     # taklif
     "fb_ask": ("💬 <b>Taklif yoki muammo</b>\n\nXabaringizni bitta matn bilan yozib yuboring — "
@@ -510,6 +553,29 @@ def T(lg, key, **kw):
 
 def city(code, lg="uz"):
     return (CITY_RU if lg == "ru" else CITY).get(code, code)
+
+
+CTYPE_RU = {"o'rindiqli": "Сидячий", "plaskartli": "Плацкарт", "plaskart": "Плацкарт", "kupe": "Купе",
+            "sv": "СВ", "lyuks": "Люкс", "umumiy": "Общий"}
+
+
+def ctype_name(ct, lg="uz"):
+    """Saytdagi vagon turi (o'zbekcha keladi) — tanlangan tilda."""
+    if lg != "ru":
+        return ct
+    key = (ct or "").replace("‘", "'").replace("’", "'").replace("ʻ", "'").strip().lower()
+    return CTYPE_RU.get(key, ct)
+
+
+def car_label(o, lg="uz"):
+    """'Vagon turi · klass', klass vagon turini takrorlamasa."""
+    ct = ctype_name(o["ctype"], lg)
+    nice = CLASS_NAMES.get(o["cls"])
+    if nice and nm(nice, lg).lower() != ct.lower():
+        return f"{ct} · {nm(nice, lg)}"
+    if not nice and o.get("cls"):
+        return f"{ct} ({o['cls']})"  # nomi noma'lum klass — kodini ko'rsatamiz
+    return ct
 
 
 def nm(name, lg="uz"):
@@ -630,10 +696,11 @@ class Store:
         gone = []
         with self.lock:
             for w in self.watches:
+                old_ds, old_rd = w["ds"], w.get("rd") or []
                 w["ds"] = [d for d in w["ds"] if d >= t]
-                w["rd"] = [d for d in (w.get("rd") or []) if d >= t]
+                w["rd"] = [d for d in old_rd if d >= t]
                 if not w["ds"]:
-                    gone.append(w)
+                    gone.append(dict(w, ds=old_ds, rd=old_rd))
             self.watches = [w for w in self.watches if w["ds"]]
         return gone
 
@@ -777,21 +844,44 @@ class Bot:
     def main_menu(self, uid, note=""):
         lg = self.lg(uid)
         mine = self.store.mine(uid)
-        kb = [[btn(T(lg, "b_new"), "new", "success")]]
+        kb = [[btn(T(lg, "b_new"), "new", "success")],
+              [btn(T(lg, "b_quick"), "qs")]]
         kb += [[btn(f"🔎 {watch_title(w, lg)}", f"w:{w['i']}", "primary")] for w in mine]
-        if mine:
-            kb.append([btn(T(lg, "b_checkall"), "chk"), btn(T(lg, "b_more"), "more")])
-        else:
-            kb.append([btn(T(lg, "b_more"), "more")])
+        busy = {(w["f"], w["t"]) for w in mine}
+        kb += [[btn(f"⭐ {route_name(f, t, lg)}", f"fav:{f}:{t}")]
+               for f, t in self.favs(uid) if (f, t) not in busy][:2]
+        kb.append(([btn(T(lg, "b_checkall"), "chk")] if mine else []) + [btn(T(lg, "b_more"), "more")])
         text = (note + T(lg, "title") + "\n" + T(lg, "intro") + "\n\n"
                 + (T(lg, "n_watches", n=len(mine)) if mine else T(lg, "no_watches")))
         return text, kb
+
+    def favs(self, uid, n=3):
+        """Tez-tez tanlangan yo'nalishlar: [(f, t)], ko'pi bilan n ta."""
+        fav = self.store.user(uid).get("fav") or {}
+        items = []
+        for key, (cnt, last) in fav.items():
+            f, _, t = key.partition("-")
+            if f in CITY and t in CITY and f != t:
+                items.append((cnt, last, f, t))
+        items.sort(key=lambda x: (x[0], x[1]), reverse=True)  # ko'p ishlatilgan, keyin yangi
+        return [(f, t) for _, _, f, t in items[:n]]
+
+    def bump_fav(self, uid, f, t):
+        with self.store.lock:
+            fav = self.store.user(uid).setdefault("fav", {})
+            cnt = (fav.get(f"{f}-{t}") or [0, ""])[0]
+            fav[f"{f}-{t}"] = [cnt + 1, iso_now()]
+            if len(fav) > 12:  # eng kam ishlatilganini unutamiz
+                drop = min(fav.items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]
+                fav.pop(drop, None)
 
     def more_menu(self, uid):
         lg = self.lg(uid)
         kb = [[btn(T(lg, "b_feedback"), "fb")],
               [btn(T(lg, "b_help"), "help")],
               [btn(T(lg, "b_lang"), "lang")]]
+        if self.favs(uid):
+            kb.append([btn(T(lg, "b_fav_clear"), "fav_clr")])
         if uid == self.admin:  # admin bo'limi faqat o'zbekcha
             kb.append([btn("📊 Statistika", "stats"), btn("📣 E'lon yuborish", "bc")])
         kb.append([btn(T(lg, "b_back"), "menu")])
@@ -808,11 +898,111 @@ class Bot:
 
     def city_menu(self, uid, title, prefix, exclude=None):
         lg = self.lg(uid)
+        kb = []
+        favs = self.favs(uid) if prefix == "from" else []
+        if favs:  # tez-tez tanlanganlar eng tepada: bir bosishda ikkala shahar
+            kb += [[btn(f"⭐ {route_name(f, t, lg)}", f"fav:{f}:{t}", "primary")] for f, t in favs]
+            title += "\n<i>" + T(lg, "fav_hint") + "</i>"
         cities = [c for _, c in CITIES if c != exclude]
-        kb = [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 2]]
-              for i in range(0, len(cities), 2)]
+        kb += [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 2]]
+               for i in range(0, len(cities), 2)]
         kb.append([btn(T(lg, "b_back"), "back")])
         return title, kb
+
+    def qcal_menu(self, uid):
+        """Tezkor qidiruv uchun bitta sana: tez tugmalar + kalendar."""
+        lg = self.lg(uid)
+        d = self.drafts[uid]
+        y, m = d["ym"]
+        td = today()
+        quick = [btn(f"{T(lg, k)} {(td + timedelta(days=i)).strftime('%d.%m')}",
+                     f"qd:{(td + timedelta(days=i)).isoformat()}", "primary")
+                 for i, k in enumerate(("today", "tomorrow", "after"))]
+        month = (MONTHS_RU if lg == "ru" else MONTHS)[m]
+        kb = [quick,
+              [btn("◀️", "cal:-1"), btn(f"{month} {y}", "noop"), btn("▶️", "cal:1")],
+              [btn(x, "noop") for x in WEEKDAYS[lg]]]
+        for week in calendar.monthcalendar(y, m):
+            row = []
+            for day in week:
+                if day == 0:
+                    row.append(btn(" ", "noop"))
+                    continue
+                dd = date(y, m, day)
+                row.append(btn("·", "noop") if dd < td else btn(str(day), f"qd:{dd.isoformat()}"))
+            kb.append(row)
+        kb.append([btn(T(lg, "b_back"), "back")])
+        return T(lg, "q_date", r=route_name(d["f"], d["t"], lg)), kb
+
+    def quick_screen(self, uid):
+        """Tanlangan sanada hozir qaysi poyezdlarda joy bor."""
+        lg = self.lg(uid)
+        d = self.drafts[uid]
+        ds = d["qd"]
+        dd = date.fromisoformat(ds)
+        head = T(lg, "q_head", r=route_name(d["f"], d["t"], lg),
+                 d=f"{dd.strftime('%d.%m.%Y')}, {WEEKDAYS_FULL[lg][dd.weekday()]}")
+        prev, nxt = dd - timedelta(days=1), dd + timedelta(days=1)
+        nav = [btn(f"◀️ {prev.strftime('%d.%m')}", f"qd:{prev.isoformat()}") if prev >= today()
+               else btn("·", "noop"),
+               btn(T(lg, "b_q_cal"), "q_cal"),
+               btn(f"{nxt.strftime('%d.%m')} ▶️", f"qd:{nxt.isoformat()}")]
+        trains = None
+        if not self.backoff:  # sayt bloklagan paytda qo'shimcha so'rov yubormaymiz
+            try:
+                trains = self.rail.trains(d["f"], d["t"], ds, max_age=30)
+            except Exception as e:
+                log("tezkor qidiruv xato:", repr(e)[:120])
+        if trains is None:
+            return (head + "\n\n" + T(lg, "q_err"),
+                    [[btn(T(lg, "b_retry"), f"qd:{ds}", "primary")], nav, [btn(T(lg, "b_menu"), "menu")]])
+        trains = sorted(trains, key=lambda t: (t.get("departureDate") or "")[-5:])
+        d["qtrains"] = trains
+        groups = {}
+        for o in offers(trains).values():
+            groups.setdefault(o["num"], []).append(o)
+        blocks, full, shown = [], [], []
+        for t in trains:
+            num = t["number"]
+            offs = groups.get(num)
+            if not offs:
+                full.append(num)
+                continue
+            dep, arv = t.get("departureDate") or "", t.get("arrivalDate") or ""
+            plus = " (+1)" if dep[:10] and arv[:10] and dep[:10] != arv[:10] else ""
+            lines = [f"🚆 <b>{html.escape(num, quote=False)}</b> {html.escape(t.get('brand') or '', quote=False)} · "
+                     f"{dep[-5:]} → {arv[-5:]}{plus}"]
+            for o in sorted(offs, key=lambda o: o["price"] or 0):
+                lines.append(f"   • {html.escape(car_label(o, lg), quote=False)}: "
+                             f"<b>{T(lg, 'q_seats', n=o['n'])}</b> · {money(o['price'], lg)}")
+            blocks.append("\n".join(lines))
+            shown.append((num, dep[-5:]))
+        body, used, cut = [], len(head) + 400, 0
+        for b in blocks:
+            if used + len(b) > 3500:
+                cut += 1
+                continue
+            body.append(b)
+            used += len(b) + 2
+        text = head + "\n\n"
+        if not trains:
+            text += T(lg, "q_notrains")
+        elif not blocks:
+            text += T(lg, "q_none")
+        else:
+            text += "\n\n".join(body)
+            if cut:
+                text += "\n\n" + T(lg, "q_more", n=cut)
+        if full and blocks:
+            text += "\n\n<i>" + T(lg, "q_full", s=", ".join(full[:8]) + (" …" if len(full) > 8 else "")) + "</i>"
+        text += "\n\n" + T(lg, "q_hint_some" if blocks else "q_hint_none")
+        text += "\n" + T(lg, "q_time", t=now_str())
+        kb = [[url_btn(T(lg, "buy_tr", num=num, t=tm), buy_link({"d": ds, "f": d["f"], "t": d["t"], "num": num}, lg),
+                       "success")] for num, tm in shown[:3]]
+        kb.append([btn(T(lg, "b_q_watch"), "q_watch", "primary" if blocks else "success")])
+        kb.append(nav)
+        kb.append([btn(T(lg, "b_reverse"), "q_rev"), btn(T(lg, "b_menu"), "menu")])
+        return text, kb
 
     def calendar_menu(self, uid):
         lg = self.lg(uid)
@@ -973,6 +1163,7 @@ class Bot:
             f"🎉 Bilet xabarlari: bugun {day.get('nt', 0)}, jami {tot.get('nt', 0)}",
             f"⏳ \"Joy kam qoldi\": bugun {day.get('lw', 0)}, jami {tot.get('lw', 0)}",
             f"💬 Takliflar: bugun {day.get('fb', 0)}, jami {tot.get('fb', 0)}",
+            f"🔍 Tezkor qidiruvlar: bugun {day.get('qs', 0)}, jami {tot.get('qs', 0)}",
             f"🌐 Saytga so'rovlar: bugun {day.get('rq', 0)}, jami {tot.get('rq', 0)}",
             f"🚫 Sayt bloklashi (429): bugun {day.get('bl', 0)}, jami {tot.get('bl', 0)}",
             f"⏱ So'nggi aylanish: {n} so'rov, {secs:.1f} s",
@@ -1190,6 +1381,46 @@ class Bot:
             self.show(uid, here, ("⏳ E'lon yuborilmoqda... Tugagach xabar beraman.", []))
             threading.Thread(target=self.broadcast, args=(mode["text"],), daemon=True).start()
             return
+        if data == "fav_clr":
+            st.user(uid)["fav"] = {}
+            self.show(uid, here, self.main_menu(uid, T(lg, "fav_cleared")))
+            return
+        if data == "qs" or data.startswith("qs:"):
+            d = self.new_draft(uid)
+            d["q"] = True
+            if data.startswith("qs:"):
+                _, f, t = data.split(":")
+                d.update(f=f, t=t, step="qdate")
+                self.show(uid, here, self.qcal_menu(uid))
+            else:
+                self.show(uid, here, self.city_menu(uid, T(lg, "from_q"), "from"))
+            return
+        if data.startswith("fav:"):
+            _, f, t = data.split(":")
+            if d is not None and d.get("q"):
+                d.update(f=f, t=t, step="qdate")
+                self.show(uid, here, self.qcal_menu(uid))
+                return
+            if len(st.mine(uid)) >= self.limit(uid):
+                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                return
+            d = self.new_draft(uid, f, t)
+            d["step"] = "dates"
+            self.show(uid, here, self.calendar_menu(uid))
+            return
+        if data.startswith("renew:"):
+            _, f, t, k = data.split(":")
+            if len(st.mine(uid)) >= self.limit(uid):
+                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                return
+            old = (st.user(uid).get("ended") or {}).get(k) or {}
+            d = self.new_draft(uid, f, t)
+            d["step"] = "dates"
+            if old.get("fl"):
+                d["fl"] = json.loads(json.dumps(old["fl"]))
+                d["warn"] = T(lg, "renew_note")
+            self.show(uid, here, self.calendar_menu(uid))
+            return
         if data == "new":
             if len(st.mine(uid)) >= self.limit(uid):
                 self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
@@ -1265,8 +1496,43 @@ class Bot:
             self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
         elif data.startswith("to:"):
             d["t"] = data[3:]
-            d["step"] = "dates"
-            self.show(uid, mid, self.calendar_menu(uid))
+            if d.get("q"):
+                d["step"] = "qdate"
+                self.show(uid, mid, self.qcal_menu(uid))
+            else:
+                d["step"] = "dates"
+                self.show(uid, mid, self.calendar_menu(uid))
+        elif data.startswith("qd:") and d.get("q"):
+            d["qd"] = data[3:]
+            d["step"] = "qres"
+            st.bump("qs")
+            if not d.get("qfav"):
+                self.bump_fav(uid, d["f"], d["t"])
+                d["qfav"] = 1
+            mid = self.show(uid, mid, (T(lg, "searching"), []))
+            self.show(uid, mid, self.quick_screen(uid))
+        elif data == "q_cal" and d.get("q"):
+            base = date.fromisoformat(d.get("qd") or today().isoformat())
+            d["ym"] = (base.year, base.month)
+            d["step"] = "qdate"
+            self.show(uid, mid, self.qcal_menu(uid))
+        elif data == "q_rev" and d.get("q") and d.get("qd"):
+            d["f"], d["t"] = d["t"], d["f"]
+            d["qfav"] = 0
+            self.handle_callback(uid, f"qd:{d['qd']}", mid)
+        elif data == "q_watch" and d.get("q") and d.get("qd"):
+            if len(st.mine(uid)) >= self.limit(uid):
+                self.drafts.pop(uid, None)
+                self.show(uid, mid, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                return
+            qd = date.fromisoformat(d["qd"])
+            d.update(q=False, dates=[d["qd"]], sel=[], step="trains", ym=(qd.year, qd.month))
+            if d.get("qtrains") is not None:
+                d["trains"] = d["qtrains"]
+            else:
+                mid = self.show(uid, mid, (T(lg, "searching"), []))
+                self.load_trains(d)
+            self.show(uid, mid, self.trains_menu(uid))
         elif data.startswith("cal:"):
             y, m = d["ym"]
             m += int(data[4:])
@@ -1277,7 +1543,7 @@ class Bot:
             td = today()
             if (td.year, td.month) <= (y, m) <= (td.year + 1, td.month):
                 d["ym"] = (y, m)
-            self.show(uid, mid, self.calendar_menu(uid))
+            self.show(uid, mid, self.qcal_menu(uid) if d.get("q") else self.calendar_menu(uid))
         elif data == "rng":
             d["anchor"] = None
             d["rng"] = not d.get("rng")
@@ -1398,6 +1664,12 @@ class Bot:
             elif step == "rdates":
                 d["step"] = "trains"
                 self.show(uid, mid, self.trains_menu(uid))
+            elif step == "qdate":
+                d["step"] = "to"
+                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
+            elif step == "qres":
+                d["step"] = "qdate"
+                self.show(uid, mid, self.qcal_menu(uid))
 
     def start_watch(self, uid, mid):
         st = self.store
@@ -1416,6 +1688,7 @@ class Bot:
                 self.show(uid, mid, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
                 return
             w = st.add(dict(fields, u=uid, s={}, lw=[], b=0))
+            self.bump_fav(uid, w["f"], w["t"])
             head = T(lg, "started")
         cur, err = self.refresh_watch(w)
         self.save_watch(w, cur)
@@ -1457,12 +1730,34 @@ class Bot:
         self.hits[uid] = q
         return len(q) > 40
 
-    # ------------------------------------------------ fon tekshiruvi
+    def expired(self, w):
+        """Kuzatuv sanalari o'tib ketdi: foydalanuvchiga xabar va yangi sanaga qo'yish taklifi."""
+        uid = w["u"]
+        u = self.store.user(uid)
+        if u.get("blk"):
+            return
+        lg = self.lg(uid)
+        with self.store.lock:
+            ended = u.setdefault("ended", {})
+            k = str(u.get("endk", 0) % 1000 + 1)
+            u["endk"] = int(k)
+            ended[k] = {"fl": w.get("fl") or {}}
+            for old in list(ended)[:-10]:
+                ended.pop(old, None)
+        try:
+            self.send_note(uid, T(lg, "ended", w=watch_title(w, lg)),
+                           [[btn(T(lg, "b_renew"), f"renew:{w['f']}:{w['t']}:{k}", "success")],
+                            [btn(T(lg, "b_quick"), f"qs:{w['f']}:{w['t']}")]])
+            log("kuzatuv tugadi:", uid, watch_title(w))
+        except Exception as e:
+            log("tugash xabari yuborilmadi:", uid, e)
+
     def check_all(self):
         st = self.store
         for w in st.prune():
             if w.get("m"):
                 self.tg.delete(w["u"], [w["m"]])
+            self.expired(w)
         with st.lock:
             watches = [w for w in st.watches if not st.user(w["u"]).get("blk")]
         # bir xil yo'nalish+sana uchun bitta so'rov — hamma foydalanuvchiga umumiy
