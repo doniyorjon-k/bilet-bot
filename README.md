@@ -16,6 +16,10 @@ Loglar:
 ```
 gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command "sudo journalctl -u bilet-bot -n 50 -o cat"
 ```
+Google Cloud xarajatlari: billing hisobida **$1 lik byudjet** bor. Xarajat chiqsa (1%, 50%, 100%
+yoki oy oxiriga $1 dan oshishi kutilsa), Google Pub/Sub (`billing-alerts` → `billing-alerts-bot`)
+orqali bot buni **faqat adminga** Telegram'da yozadi (`BILLING_SUB` o'zgaruvchisi), email ham keladi.
+
 GitHub Actions'dagi `bilet-bot` workflow o'chirilgan (zaxira sifatida qoldi). Uni server bilan
 bir vaqtda **yoqmang** — xabarlar ikki marta keladi.
 

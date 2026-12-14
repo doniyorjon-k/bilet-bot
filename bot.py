@@ -12,8 +12,12 @@ Muhit o'zgaruvchilari:
                     (standart "10,15,20": har safar tasodifan bittasi)
   MAX_RUNTIME     - shuncha soniyadan keyin o'zi to'xtaydi (0 = cheksiz)
   STATE_FILE      - holat fayli (standart state/state.json)
+  BILLING_SUB     - Google Cloud byudjet ogohlantirishlari keladigan Pub/Sub obunasi
+                    (projects/../subscriptions/..); berilsa, xarajat chiqqanda faqat
+                    adminga xabar yuboradi. Faqat Google Cloud serverida ishlaydi.
 """
 
+import base64
 import calendar
 import html
 import json
@@ -69,6 +73,7 @@ TG_CHAT_ID = "".join(os.environ.get("TG_CHAT_ID", "").split())
 CHECK_INTERVALS = [max(5, int(x)) for x in
                    os.environ.get("CHECK_INTERVAL", "10,15,20").split(",") if x.strip()]
 MAX_RUNTIME = int(os.environ.get("MAX_RUNTIME", "0"))
+BILLING_SUB = os.environ.get("BILLING_SUB", "").strip()
 
 
 def log(*a):
@@ -1211,6 +1216,112 @@ class Bot:
             stop.wait(max(5, delay))
 
 
+# ================================================================ Google Cloud xarajatlari
+class SendFailed(Exception):
+    pass
+
+
+class Billing:
+    """Byudjet ogohlantirishlarini Pub/Sub'dan o'qib, faqat adminga yuboradi.
+
+    Google bu obunaga kuniga bir necha marta joriy xarajatni yuboradi; xabar
+    faqat yangi chegara (1%, 50%, 100% ...) birinchi marta oshganda chiqadi.
+    """
+    META = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+
+    def __init__(self, sub, tg, admin):
+        self.sub, self.tg, self.admin = sub, tg, admin
+        self.file = os.path.join(os.path.dirname(STATE_FILE) or ".", "billing.json")
+        self.tok, self.tok_exp = "", 0
+        try:
+            with open(self.file) as f:
+                self.seen = json.load(f)
+        except (OSError, ValueError):
+            self.seen = {}
+
+    def _token(self):
+        if time.time() > self.tok_exp - 60:
+            r = requests.get(self.META, headers={"Metadata-Flavor": "Google"}, timeout=10)
+            r.raise_for_status()
+            j = r.json()
+            self.tok, self.tok_exp = j["access_token"], time.time() + j["expires_in"]
+        return {"Authorization": "Bearer " + self.tok}
+
+    def _api(self, action, body):
+        r = requests.post(f"https://pubsub.googleapis.com/v1/{self.sub}:{action}",
+                          json=body, headers=self._token(), timeout=70)
+        r.raise_for_status()
+        return r.json()
+
+    def text(self, d, key, what):
+        cur = d.get("currencyCode", "USD")
+        cost, budget = float(d.get("costAmount", 0)), float(d.get("budgetAmount", 0))
+        name = html.escape(d.get("budgetDisplayName", "byudjet"))
+        if what == "f":
+            head = (f"📈 <b>Google Cloud: oy oxirigacha xarajat {budget:.2f} {cur} dan "
+                    f"oshishi kutilmoqda</b>")
+        else:
+            pct = float(d["alertThresholdExceeded"]) * 100
+            head = f"💳 <b>Google Cloud: xarajat chiqdi ({pct:g}% chegarasi oshdi)</b>"
+        return (f"{head}\nByudjet: {name}\n"
+                f"Shu oy sarflangan: <b>{cost:.2f} {cur}</b> / {budget:.2f} {cur}\n"
+                f"Davr boshi: {html.escape(str(d.get('costIntervalStart', ''))[:10])}\n\n"
+                f"Tekshiring: https://console.cloud.google.com/billing")
+
+    def handle(self, msg):
+        """Xabarni ko'rib chiqadi. Telegram'ga yuborib bo'lmasa, SendFailed (ack qilinmaydi)."""
+        try:
+            d = json.loads(base64.b64decode(msg.get("data", "")) or b"{}")
+        except ValueError as e:
+            log("billing xabarini o'qib bo'lmadi:", repr(e))
+            return
+        attrs = msg.get("attributes") or {}
+        key = f"{attrs.get('budgetId', '?')}|{d.get('costIntervalStart', '')}"
+        seen = self.seen.get(key, {"a": 0, "f": 0})
+        for kind, field in (("a", "alertThresholdExceeded"), ("f", "forecastThresholdExceeded")):
+            val = d.get(field)
+            if not val or float(val) <= seen[kind]:
+                continue
+            try:
+                self.tg.send(self.admin, self.text(d, key, kind))  # o'chirilmaydi
+            except Exception as e:
+                raise SendFailed(e)
+            seen[kind] = float(val)
+            self.seen[key] = seen
+            log("billing xabari adminga yuborildi:", key, kind, val)
+            self._save()
+
+    def _save(self):
+        if len(self.seen) > 50:  # eski oylarni unutamiz
+            self.seen = dict(list(self.seen.items())[-24:])
+        tmp = self.file + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(self.seen, fh)
+        os.replace(tmp, self.file)
+
+    def loop(self, stop):
+        log("billing: kuzatilmoqda", self.sub.rsplit("/", 1)[-1])
+        wait = 60
+        while not stop.is_set():
+            try:
+                res = self._api("pull", {"maxMessages": 20})
+                acks = []
+                for rm in res.get("receivedMessages", []):
+                    try:
+                        self.handle(rm["message"])
+                    except SendFailed as e:
+                        log("billing: Telegram'ga yuborilmadi, keyin qayta urinaman:", e)
+                        continue  # ack qilmaymiz — Pub/Sub qayta beradi
+                    acks.append(rm["ackId"])
+                if acks:
+                    self._api("acknowledge", {"ackIds": acks})
+                wait = 60
+            except Exception as e:
+                log("billing xato:", repr(e)[:200])
+                wait = min(wait * 2, 1800)
+            stop.wait(wait)
+
+
 # ================================================================ asosiy
 def main():
     if not TG_TOKEN:
@@ -1245,6 +1356,8 @@ def main():
 
     stop = threading.Event()
     threading.Thread(target=bot.checker_loop, args=(stop,), daemon=True).start()
+    if BILLING_SUB:
+        threading.Thread(target=Billing(BILLING_SUB, tg, admin).loop, args=(stop,), daemon=True).start()
 
     started = time.time()
     while True:
