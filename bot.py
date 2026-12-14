@@ -411,17 +411,29 @@ class TG:
     def __init__(self, token):
         self.base = f"https://api.telegram.org/bot{token}/"
         self.offset = 0
+        self.local = threading.local()  # har bir oqimga o'z doimiy ulanishi
+
+    def _sess(self, fresh=False):
+        """Doimiy (keep-alive) ulanish: har so'rovda yangi TLS ulanish ochilmaydi —
+        serverdan Telegram'gacha har bir so'rov ~0.3–0.5 s tezlashadi."""
+        s = getattr(self.local, "s", None)
+        if s is None or fresh:
+            if s is not None:
+                s.close()
+            s = self.local.s = requests.Session()
+        return s
 
     def call(self, method, **params):
         for attempt in range(5):
             try:
-                r = requests.post(self.base + method, json=params, timeout=40)
+                r = self._sess(fresh=attempt > 0).post(self.base + method, json=params, timeout=40)
                 break
             except requests.RequestException as e:
                 if attempt == 4:
                     raise
                 log(f"Telegram {method} ulanish xatosi, qayta urinaman:", type(e).__name__)
-                time.sleep(3 * (attempt + 1))
+                # birinchi qayta urinish darhol yangi ulanish bilan; keyingilari sekinroq
+                time.sleep(0.3 if attempt == 0 else 3 * attempt)
         j = r.json()
         if not j.get("ok"):
             desc = j.get("description", "")
