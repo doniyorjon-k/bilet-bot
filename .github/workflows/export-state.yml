@@ -1,0 +1,41 @@
+name: export-state
+# Bir martalik: kuzatuvlarni serverga ko'chirish uchun holatni SHIFRLAB chiqaradi.
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: bilet-state-export-${{ github.run_id }}
+          restore-keys: bilet-state-
+      - name: Shifrlash (ochiq kalit — faqat egasi o'qiy oladi)
+        run: |
+          cat > pub.pem <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAo4JNFsqJrTBb0KGLjvAv
+          TtzjqhCYCcms2EAKS/EiwY4Xiu2oIBIvu/dDUXvJ6MD+Y9OsjAcXoOYITe9Bo9Mb
+          OPB2lTDBXTSB0QqdNME/9mUpp74cd5US7wR+htUQzlwbvjy6rIALnR0d56lVFZeb
+          dPJ6YUA1gMqVpTp7bywrnGrK8WxHMKPpZXMD3/h8Aiz7f9vtsxwrL3WoY8UjpThN
+          tX5pfK8yppXJ7/pedKmzgFFCq1HaSXuVzqqxEMWa/ZdXVu4llkPe3RzV8setZyqE
+          XPBBGcYLg3iHDo5IBHUrHcVVTs275L1rpSpxZdegHU5FVqvx0mOkjYMl5HpGWfPC
+          Tf/iRxy98SdXvqEY4JGcCl5uU4ew5vO5cUrzzYDRdp4gGWWC1wD4cRyUVou6q0Nh
+          LsSxfxVv7rE+iMxeUC/fJ89plI3WGhjbRjkFC26rl6bm4Nox9kfto7Q5/TZkk3Mv
+          5QIkJu4nN7JBAIVijbTAr7OxmkjwsOSCsy+4fEGE+CYbAgMBAAE=
+          -----END PUBLIC KEY-----
+          KEY
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in state/state.json -out state.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -in k.bin -out k.enc
+          rm -f k.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: state-encrypted
+          path: |
+            state.enc
+            k.enc
+          retention-days: 1
