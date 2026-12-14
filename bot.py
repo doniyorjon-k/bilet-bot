@@ -85,8 +85,8 @@ def log(*a):
     print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
 
 
-def money(x):
-    return f"{int(x):,}".replace(",", " ") + " so'm" if x else "?"
+def money(x, lg="uz"):
+    return f"{int(x):,}".replace(",", " ") + (" сум" if lg == "ru" else " so'm") if x else "?"
 
 
 def now_str():
@@ -231,26 +231,30 @@ def offers(trains, flt=None, only=None):
     return out
 
 
-def buy_link(o):
+def buy_link(o, lg="uz"):
     """Saytning o'z havolasi: poyezdni topib, vagon tanlash sahifasini ochadi."""
     from urllib.parse import quote
     y, m, d = o["d"].split("-")
     q = f"date={d}.{m}.{y}&f={o['f']}&t={o['t']}&number={quote(o['num'])}"
-    return f"{SITE}/uz/pages/controller?{q}"
+    return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/pages/controller?{q}"
 
 
-def offer_text(o):
+def buy_home(lg="uz"):
+    return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/home"
+
+
+def offer_text(o, lg="uz"):
     cls = o["cls"]
     nice = CLASS_NAMES.get(cls)
-    seats = f"{o['n']} ta joy"
+    seats = T(lg, "seats", n=o["n"])
     if o["lower"] is not None:
-        seats += f" (pastki {o['lower']}, yuqori {o['upper']})"
+        seats += T(lg, "seats_lu", l=o["lower"], u=o["upper"])
     return (f"<b>{o['num']} ({o['brand']})</b>\n"
             f"<i>{o['dep']} → {o['arv']}</i>\n"
-            f"├── Vagon turi: {o['ctype']}\n"
-            f"├── Xizmat turi: {cls}{f' ({nice})' if nice else ''}\n"
+            f"├── {T(lg, 'car')}: {o['ctype']}\n"
+            f"├── {T(lg, 'cls')}: {cls}{f' ({nm(nice, lg)})' if nice else ''}\n"
             f"├── <b>{seats}</b>\n"
-            f"└── {money(o['price'])}")
+            f"└── {money(o['price'], lg)}")
 
 
 # ================================================================ Telegram
@@ -318,8 +322,199 @@ class TG:
         return res
 
 
-def btn(text, data):
-    return {"text": text, "callback_data": data}
+def btn(text, data, style=None):
+    """Tugma. style: "primary" (ko'k), "success" (yashil), "danger" (qizil)."""
+    b = {"text": text, "callback_data": data}
+    if style:
+        b["style"] = style
+    return b
+
+
+def url_btn(text, url, style=None):
+    b = {"text": text, "url": url}
+    if style:
+        b["style"] = style
+    return b
+
+
+# ================================================================ tillar
+LANGS = ("uz", "ru")
+CITY_RU = {
+    "2900000": "Ташкент", "2900700": "Самарканд", "2900800": "Бухара", "2900172": "Хива",
+    "2900790": "Ургенч", "2900970": "Нукус", "2900930": "Навои", "2900680": "Андижан",
+    "2900750": "Карши", "2900720": "Джизак", "2900255": "Термез", "2900850": "Гулистан",
+    "2900880": "Коканд", "2900920": "Маргилан", "2900693": "Пап", "2900940": "Наманган",
+}
+MONTHS_RU = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль",
+             "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+WEEKDAYS = {"uz": ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"],
+            "ru": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]}
+# filtr va xizmat turlari nomlari (kalit — o'zbekcha nom)
+NAMES_RU = {"O'rindiqli": "Сидячий", "Plaskart": "Плацкарт", "Kupe": "Купе", "SV": "СВ",
+            "Lyuks": "Люкс", "Biznes": "Бизнес", "Ekonom": "Эконом"}
+SLOTS_RU = {"": "Не важно", "m": "Утро 05–12", "d": "День 12–18", "e": "Вечер 18–24",
+            "n": "Ночь 00–05"}
+
+TXT = {
+    # asosiy menyu
+    "title": ("🚆 <b>Bilet kuzatuvchi</b>", "🚆 <b>Отслеживание билетов</b>"),
+    "intro": ("eticket.uzrailpass.uz saytida bo'sh joy paydo bo'lishi bilan xabar beraman.",
+              "Сообщу, как только на eticket.uzrailpass.uz появятся свободные места."),
+    "n_watches": ("Kuzatuvlaringiz: <b>{n} ta</b>. Ochish uchun bosing.",
+                  "Ваши отслеживания: <b>{n}</b>. Нажмите, чтобы открыть."),
+    "no_watches": ("Hozircha kuzatuv yo'q. Boshlash uchun pastdagi tugmani bosing 👇",
+                   "Пока нет отслеживаний. Нажмите кнопку ниже, чтобы начать 👇"),
+    "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
+    "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
+    "b_more": ("⚙️ Boshqa", "⚙️ Ещё"),
+    "b_back": ("⬅️ Orqaga", "⬅️ Назад"),
+    "b_menu": ("🏠 Menyu", "🏠 Меню"),
+    "limit": ("⚠️ Ko'pi bilan {n} ta kuzatuv. Avval birini to'xtating.",
+              "⚠️ Не больше {n} отслеживаний. Сначала остановите одно."),
+    # boshqa
+    "more_title": ("⚙️ <b>Boshqa</b>\n\nSozlamalar va yordam.", "⚙️ <b>Ещё</b>\n\nНастройки и помощь."),
+    "b_feedback": ("💬 Taklif yoki muammo yozish", "💬 Предложение или проблема"),
+    "b_lang": ("🌐 Til: O'zbekcha → Русский", "🌐 Язык: Русский → O'zbekcha"),
+    "b_help": ("❓ Bot qanday ishlaydi", "❓ Как работает бот"),
+    "help": ("❓ <b>Bot qanday ishlaydi</b>\n\n"
+             "1. <b>➕ Yangi kuzatuv</b> — qayerdan, qayerga va sana(lar)ni tanlang.\n"
+             "2. Xohlasangiz poyezd, vagon turi, jo'nash vaqti va narx bo'yicha filtr qo'ying.\n"
+             "3. Bot saytni har 10–20 soniyada tekshiradi. Joy paydo bo'lsa, darhol xabar keladi; "
+             "<b>🛒 Band qilish</b> tugmasi saytning o'zida o'sha poyezdni ochadi.\n\n"
+             "• Bitta kuzatuvda {d} kungacha sana\n"
+             "• 🔁 Qaytish bilan: ikkala tomonda ham joy bo'lsa xabar beradi\n"
+             "• ⏳ Joy {low} tadan kam qolsa ogohlantiradi\n"
+             "• Bir kishiga {n} tagacha kuzatuv\n\n"
+             "Bilet sotib olish va to'lov saytning o'zida qilinadi — bot faqat xabar beradi.",
+             "❓ <b>Как работает бот</b>\n\n"
+             "1. <b>➕ Новое отслеживание</b> — выберите откуда, куда и дату(ы).\n"
+             "2. При желании задайте фильтр: поезд, тип вагона, время отправления, цена.\n"
+             "3. Бот проверяет сайт каждые 10–20 секунд. Как только появятся места, придёт "
+             "сообщение; кнопка <b>🛒 Забронировать</b> откроет этот поезд на самом сайте.\n\n"
+             "• До {d} дат в одном отслеживании\n"
+             "• 🔁 С обратным билетом: сообщу, когда места есть в обе стороны\n"
+             "• ⏳ Предупрежу, если мест осталось {low} или меньше\n"
+             "• До {n} отслеживаний на человека\n\n"
+             "Покупка и оплата билета — на самом сайте, бот только уведомляет."),
+    "choose_lang": ("🌐 Tilni tanlang / Выберите язык", "🌐 Tilni tanlang / Выберите язык"),
+    # taklif
+    "fb_ask": ("💬 <b>Taklif yoki muammo</b>\n\nXabaringizni bitta matn bilan yozib yuboring — "
+               "u bot egasiga boradi. Javob shu yerga keladi.",
+               "💬 <b>Предложение или проблема</b>\n\nНапишите сообщение одним текстом — "
+               "оно уйдёт владельцу бота. Ответ придёт сюда."),
+    "b_cancel": ("❌ Bekor qilish", "❌ Отмена"),
+    "fb_sent": ("✅ Xabaringiz yuborildi. Rahmat!\n\n", "✅ Сообщение отправлено. Спасибо!\n\n"),
+    "fb_limit": ("⚠️ Bugun juda ko'p xabar yubordingiz. Ertaga qayta urinib ko'ring.\n\n",
+                 "⚠️ Сегодня отправлено слишком много сообщений. Попробуйте завтра.\n\n"),
+    "admin_reply": ("💬 <b>Bot egasidan javob:</b>\n\n{t}", "💬 <b>Ответ владельца бота:</b>\n\n{t}"),
+    # shaharlar, kalendar
+    "from_q": ("🚉 <b>Qayerdan?</b>", "🚉 <b>Откуда?</b>"),
+    "to_q": ("Qayerdan: <b>{c}</b>\n🏁 <b>Qayerga?</b>", "Откуда: <b>{c}</b>\n🏁 <b>Куда?</b>"),
+    "ret_prefix": ("⬅️ Qaytish: ", "⬅️ Обратно: "),
+    "cal_help": ("Sanani bosing — bir nechta kunni belgilash mumkin. Ketma-ket kunlar uchun "
+                 "↔️ Oraliq tugmasini bosib, boshlang'ich va oxirgi kunni tanlang. "
+                 "Ko'pi bilan {n} kun, hammasi bitta kuzatuv bo'ladi.",
+                 "Нажмите на дату — можно отметить несколько. Для нескольких дней подряд "
+                 "нажмите ↔️ Период и выберите первый и последний день. "
+                 "Не больше {n} дней, всё это — одно отслеживание."),
+    "selected": ("Tanlangan: {s}", "Выбрано: {s}"),
+    "b_rng": ("↔️ Oraliqni belgilash (masalan 25–30)", "↔️ Выбрать период (например 25–30)"),
+    "b_rng_a": ("↔️ Boshlang'ich kunni bosing (bekor qilish)", "↔️ Нажмите первый день (отмена)"),
+    "b_rng_b": ("↔️ Endi oxirgi kunni bosing (bekor qilish)", "↔️ Теперь последний день (отмена)"),
+    "b_next": ("Davom etish ({n} ta sana) ➡️", "Далее ({n} дат) ➡️"),
+    "b_clear": ("🧹 Tanlovni tozalash", "🧹 Очистить выбор"),
+    "max_days": ("Bitta kuzatuvda ko'pi bilan {n} kun — ortiqchasi olib tashlandi.",
+                 "Не больше {n} дней в одном отслеживании — лишние убраны."),
+    "searching": ("⏳ Poyezdlar qidirilmoqda...", "⏳ Ищу поезда..."),
+    # poyezdlar
+    "pair_note": ("⬅️ Qaytish: {d} — faqat ikkala tomonda ham joy bo'lsa xabar beraman.\n",
+                  "⬅️ Обратно: {d} — сообщу, только когда места есть в обе стороны.\n"),
+    "pick_trains": ("Poyezdlarni tanlang. Hech biri tanlanmasa, hammasi kuzatiladi.",
+                    "Выберите поезда. Если ничего не выбрать — отслеживаются все."),
+    "no_trains": ("<i>Bu sanalarda poyezdlar topilmadi, lekin kuzatuvni boshlash mumkin.</i>",
+                  "<i>На эти даты поезда не найдены, но отслеживание можно начать.</i>"),
+    "b_all": ("Barchasini tanlash", "Выбрать все"),
+    "b_none": ("Tanlovni bekor qilish", "Снять выбор"),
+    "b_filters": ("⚙️ Filtrlar (vagon, vaqt, narx...)", "⚙️ Фильтры (вагон, время, цена...)"),
+    "b_ret_edit": ("🔁 Qaytish: {d} (o'zgartirish)", "🔁 Обратно: {d} (изменить)"),
+    "b_ret": ("🔁 Qaytish ham kerak (ikkala tomonga)", "🔁 Нужен и обратный (в обе стороны)"),
+    "b_start": ("▶️ Kuzatuvni boshlash", "▶️ Начать отслеживание"),
+    "b_save": ("💾 O'zgarishlarni saqlash", "💾 Сохранить изменения"),
+    # filtrlar
+    "flt_help": ("Bildirishnoma faqat tanlangan shartlarga mos joylar haqida keladi.\n"
+                 "Jo'nash vaqti va narxni bosib, variantlarni almashtiring.",
+                 "Уведомления придут только о местах, подходящих под условия.\n"
+                 "Нажимайте на время и цену, чтобы переключать варианты."),
+    "b_time": ("🕐 Jo'nash vaqti: {s}", "🕐 Время отправления: {s}"),
+    "b_low": ("Faqat pastki joy", "Только нижние места"),
+    "b_maxp": ("💰 Maks. narx: {s}", "💰 Макс. цена: {s}"),
+    "nolimit": ("cheklovsiz", "без ограничения"),
+    "b_minn": ("👥 Kamida joy: {n}", "👥 Минимум мест: {n}"),
+    "b_lowmsg": ("\"Joy kam qoldi\" xabari (≤{n})", "Сообщение «мест мало» (≤{n})"),
+    "b_freset": ("🧹 Filtrlarni tozalash", "🧹 Сбросить фильтры"),
+    "b_done": ("✅ Tayyor", "✅ Готово"),
+    # kuzatuv kartasi
+    "watch": ("Kuzatuv", "Отслеживание"),
+    "pair_only": ("<i>Faqat ikkala yo'nalishda ham joy bo'lsa xabar beraman.</i>",
+                  "<i>Сообщу, только когда места есть в обе стороны.</i>"),
+    "no_seats": ("Bo'sh joylar mavjud emas. Paydo bo'lishi bilan xabar beraman.",
+                 "Свободных мест нет. Сообщу, как только появятся."),
+    "go": ("➡️ <b>Borish</b>", "➡️ <b>Туда</b>"),
+    "back_leg": ("⬅️ <b>Qaytish</b>", "⬅️ <b>Обратно</b>"),
+    "no_seat_short": ("Joy yo'q.", "Мест нет."),
+    "more_n": ("… yana {n} ta", "… ещё {n}"),
+    "updated": ("So'nggi yangilanish: {t}", "Обновлено: {t}"),
+    "b_edit": ("✏️ O'zgartirish", "✏️ Изменить"),
+    "b_refresh": ("🔄 Yangilash", "🔄 Обновить"),
+    "b_stop": ("⏹ To'xtatish", "⏹ Остановить"),
+    "b_stop_long": ("⏹ Kuzatuvni to'xtatish", "⏹ Остановить отслеживание"),
+    "b_site": ("🎫 Saytni ochish", "🎫 Открыть сайт"),
+    "b_reverse": ("🔁 Teskari yo'nalish", "🔁 Обратное направление"),
+    "stop_q": ("⏹ <b>Kuzatuvni to'xtatasizmi?</b>\n\n{w}\n\nBu kuzatuv bo'yicha xabarlar endi kelmaydi.",
+               "⏹ <b>Остановить отслеживание?</b>\n\n{w}\n\nСообщения по нему больше не придут."),
+    "b_stop_yes": ("⏹ Ha, to'xtatish", "⏹ Да, остановить"),
+    "b_stop_no": ("⬅️ Yo'q, davom etsin", "⬅️ Нет, продолжить"),
+    "stopped": ("⏹ To'xtatildi: {w}\n\n", "⏹ Остановлено: {w}\n\n"),
+    "edited": ("✏️ Kuzatuv o'zgartirildi.\n\n", "✏️ Отслеживание изменено.\n\n"),
+    "started": ("✅ Kuzatuv boshlandi. Joy paydo bo'lishi bilan xabar beraman.\n\n",
+                "✅ Отслеживание запущено. Сообщу, как только появятся места.\n\n"),
+    "err": ("⚠️ Xatolik yuz berdi. /start ni bosib qayta urinib ko'ring.",
+            "⚠️ Произошла ошибка. Нажмите /start и попробуйте снова."),
+    # joy matni
+    "seats": ("{n} ta joy", "Мест: {n}"),
+    "seats_lu": (" (pastki {l}, yuqori {u})", " (нижних {l}, верхних {u})"),
+    "car": ("Vagon turi", "Тип вагона"),
+    "cls": ("Xizmat turi", "Класс"),
+    "sum": ("so'm", "сум"),
+    "buy": ("🛒 {num} {cls}, {d} — band qilish", "🛒 {num} {cls}, {d} — забронировать"),
+    # filtr qisqa
+    "fs_trains": ("Poyezdlar: {s}", "Поезда: {s}"),
+    "fs_car": ("Vagon: {s}", "Вагон: {s}"),
+    "fs_time": ("Jo'nash: {s}", "Отправление: {s}"),
+    "fs_low": ("Faqat pastki joy", "Только нижние места"),
+    "fs_max": ("Maks. narx: {s}", "Макс. цена: {s}"),
+    "fs_min": ("Kamida {n} joy", "Мест не меньше: {n}"),
+    "fs_nolw": ("\"Joy kam qoldi\" xabari o'chirilgan", "Сообщение «мест мало» выключено"),
+    # bildirishnomalar
+    "both": ("🎉 <b>Ikkala yo'nalishda ham joy bor!</b>", "🎉 <b>Места есть в обе стороны!</b>"),
+    "fresh": ("🎉 <b>Yangi bilet ochildi!</b>", "🎉 <b>Появились билеты!</b>"),
+    "low": ("⏳ <b>Joy kam qoldi!</b>", "⏳ <b>Мест осталось мало!</b>"),
+    "route": ("<b>Yo'nalish:</b> {r}", "<b>Направление:</b> {r}"),
+}
+
+
+def T(lg, key, **kw):
+    s = TXT[key][1 if lg == "ru" else 0]
+    return s.format(**kw) if kw else s
+
+
+def city(code, lg="uz"):
+    return (CITY_RU if lg == "ru" else CITY).get(code, code)
+
+
+def nm(name, lg="uz"):
+    """Filtr/xizmat turi nomi tanlangan tilda."""
+    return NAMES_RU.get(name, name) if lg == "ru" else name
 
 
 # ================================================================ holat
@@ -342,6 +537,7 @@ class Store:
         self.users = {}
         self.stats = {"tot": {}, "days": {}}
         self.lock = threading.RLock()
+        self.wlock = threading.Lock()
         self.load()
 
     def load(self):
@@ -381,11 +577,12 @@ class Store:
             text = json.dumps({"v": 2, "n": self.next_id, "users": self.users,
                                "w": self.watches, "stats": self.stats},
                               ensure_ascii=False, separators=(",", ":"))
-        os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
-        tmp = STATE_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp, STATE_FILE)
+        with self.wlock:  # bir nechta oqim bir vaqtda yozmasin
+            os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+            tmp = STATE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp, STATE_FILE)
 
     def user(self, uid):
         with self.lock:
@@ -441,8 +638,8 @@ class Store:
         return gone
 
 
-def route_name(f, t):
-    return f"{CITY.get(f, f)} → {CITY.get(t, t)}"
+def route_name(f, t, lg="uz"):
+    return f"{city(f, lg)} → {city(t, lg)}"
 
 
 def dates_label(ds):
@@ -458,45 +655,50 @@ def dates_label(ds):
     return s + (f" +{len(dd) - 4}" if len(dd) > 4 else "")
 
 
-def watch_title(w):
-    t = f"{route_name(w['f'], w['t'])}, {dates_label(w['ds'])}"
+def watch_title(w, lg="uz"):
+    t = f"{route_name(w['f'], w['t'], lg)}, {dates_label(w['ds'])}"
     if w.get("rd"):
         t += f" ⇄ {dates_label(w['rd'])}"
     return t
 
 
-def slot_name(code):
-    return next((x[1] for x in TIME_SLOTS if x[0] == (code or "")), TIME_SLOTS[0][1])
+def slot_name(code, lg="uz"):
+    code = code or ""
+    if lg == "ru":
+        return SLOTS_RU.get(code, SLOTS_RU[""])
+    return next((x[1] for x in TIME_SLOTS if x[0] == code), TIME_SLOTS[0][1])
 
 
-def filter_summary(fl, trains):
+def filter_summary(fl, trains, lg="uz"):
     parts = []
     if trains:
-        parts.append("Poyezdlar: " + ", ".join(trains))
+        parts.append(T(lg, "fs_trains", s=", ".join(trains)))
     if fl.get("ct"):
-        parts.append("Vagon: " + ", ".join(fl["ct"]))
+        parts.append(T(lg, "fs_car", s=", ".join(nm(x, lg) for x in fl["ct"])))
     if fl.get("tm"):
-        parts.append("Jo'nash: " + slot_name(fl["tm"]))
+        parts.append(T(lg, "fs_time", s=slot_name(fl["tm"], lg)))
     if fl.get("low"):
-        parts.append("Faqat pastki joy")
+        parts.append(T(lg, "fs_low"))
     if fl.get("mx"):
-        parts.append("Maks. narx: " + money(fl["mx"]))
+        parts.append(T(lg, "fs_max", s=money(fl["mx"], lg)))
     if (fl.get("mn") or 1) > 1:
-        parts.append(f"Kamida {fl['mn']} joy")
+        parts.append(T(lg, "fs_min", n=fl["mn"]))
     if fl.get("nolw"):
-        parts.append("\"Joy kam qoldi\" xabari o'chirilgan")
+        parts.append(T(lg, "fs_nolw"))
     return "\n".join(parts)
 
 
-def short_cls(o):
-    return CLASS_NAMES.get(o["cls"], o["cls"])
+def short_cls(o, lg="uz"):
+    nice = CLASS_NAMES.get(o["cls"])
+    return nm(nice, lg) if nice else o["cls"]
 
 
-def buy_buttons(offs, limit=4):
+def buy_buttons(offs, limit=4, lg="uz"):
     kb = []
     for o in offs[:limit]:
         dd = date.fromisoformat(o["d"]).strftime("%d.%m")
-        kb.append([{"text": f"🛒 {o['num']} {short_cls(o)}, {dd} — band qilish", "url": buy_link(o)}])
+        kb.append([url_btn(T(lg, "buy", num=o["num"], cls=short_cls(o, lg), d=dd),
+                           buy_link(o, lg), "success")])
     return kb
 
 
@@ -505,6 +707,7 @@ class Bot:
     def __init__(self, tg, rail, store, admin):
         self.tg, self.rail, self.store, self.admin = tg, rail, store, admin
         self.drafts = {}       # foydalanuvchi -> kuzatuv yaratish/tahrirlash jarayoni
+        self.modes = {}        # foydalanuvchi -> matn kutilyapti (taklif, e'lon, javob)
         self.backoff = 0
         self.block_mid = None  # adminga "sayt blokladi" xabari
         self.started = time.time()
@@ -512,6 +715,10 @@ class Bot:
         self.hits = {}         # oddiy spam himoyasi
         self.tg_alive = time.time()  # Telegram tsikli oxirgi marta aylangan payt
         self.hc_last = 0
+        self.bc_busy = False
+
+    def lg(self, uid):
+        return self.store.user(uid).get("lg") or "uz"
 
     # ------------------------------------------------ toza chat
     def send_ui(self, uid, text, kb=None, silent=False):
@@ -568,35 +775,57 @@ class Bot:
 
     # ------------------------------------------------ ekranlar
     def main_menu(self, uid, note=""):
+        lg = self.lg(uid)
         mine = self.store.mine(uid)
-        kb = [[btn(f"🔎 {watch_title(w)}", f"w:{w['i']}")] for w in mine]
-        kb.append([btn("➕ Yangi kuzatuvni boshlash", "new")])
-        if uid == self.admin:
-            kb.append([btn("📊 Statistika", "stats")])
-        text = (note + "🚆 <b>Bilet kuzatuvchi</b>\n"
-                "eticket.uzrailpass.uz saytida bo'sh joy paydo bo'lishi bilan xabar beraman.\n\n"
-                + (f"Sizning kuzatuvlaringiz: {len(mine)} ta. Ko'rish uchun bosing."
-                   if mine else "Hozircha kuzatuv yo'q. Yangisini boshlang."))
+        kb = [[btn(T(lg, "b_new"), "new", "success")]]
+        kb += [[btn(f"🔎 {watch_title(w, lg)}", f"w:{w['i']}", "primary")] for w in mine]
+        if mine:
+            kb.append([btn(T(lg, "b_checkall"), "chk"), btn(T(lg, "b_more"), "more")])
+        else:
+            kb.append([btn(T(lg, "b_more"), "more")])
+        text = (note + T(lg, "title") + "\n" + T(lg, "intro") + "\n\n"
+                + (T(lg, "n_watches", n=len(mine)) if mine else T(lg, "no_watches")))
         return text, kb
 
-    def city_menu(self, title, prefix, exclude=None):
-        cities = [(n, c) for n, c in CITIES if c != exclude]
-        kb = [[btn(n, f"{prefix}:{c}") for n, c in cities[i:i + 2]]
+    def more_menu(self, uid):
+        lg = self.lg(uid)
+        kb = [[btn(T(lg, "b_feedback"), "fb")],
+              [btn(T(lg, "b_help"), "help")],
+              [btn(T(lg, "b_lang"), "lang")]]
+        if uid == self.admin:  # admin bo'limi faqat o'zbekcha
+            kb.append([btn("📊 Statistika", "stats"), btn("📣 E'lon yuborish", "bc")])
+        kb.append([btn(T(lg, "b_back"), "menu")])
+        return T(lg, "more_title"), kb
+
+    def help_screen(self, uid):
+        lg = self.lg(uid)
+        text = T(lg, "help", d=MAX_DAYS, low=LOW_N, n=self.limit(uid))
+        return text, [[btn(T(lg, "b_new"), "new", "success")], [btn(T(lg, "b_back"), "more")]]
+
+    def lang_menu(self):
+        return (T("uz", "choose_lang"),
+                [[btn("🇺🇿 O'zbekcha", "lang:uz", "primary"), btn("🇷🇺 Русский", "lang:ru", "primary")]])
+
+    def city_menu(self, uid, title, prefix, exclude=None):
+        lg = self.lg(uid)
+        cities = [c for _, c in CITIES if c != exclude]
+        kb = [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 2]]
               for i in range(0, len(cities), 2)]
-        kb.append([btn("⬅️ Orqaga", "back")])
+        kb.append([btn(T(lg, "b_back"), "back")])
         return title, kb
 
     def calendar_menu(self, uid):
+        lg = self.lg(uid)
         d = self.drafts[uid]
         ret = d["step"] == "rdates"
-        key = "rdates" if ret else "dates"
-        sel = d[key]
+        sel = d["rdates" if ret else "dates"]
         y, m = d["ym"]
         first = today()
         if ret and d["dates"]:
             first = max(first, date.fromisoformat(min(d["dates"])))
-        kb = [[btn("<<", "cal:-1"), btn(f"{MONTHS[m]} {y}", "noop"), btn(">>", "cal:1")],
-              [btn(x, "noop") for x in ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"]]]
+        month = (MONTHS_RU if lg == "ru" else MONTHS)[m]
+        kb = [[btn("◀️", "cal:-1"), btn(f"{month} {y}", "noop"), btn("▶️", "cal:1")],
+              [btn(x, "noop") for x in WEEKDAYS[lg]]]
         for week in calendar.monthcalendar(y, m):
             row = []
             for day in week:
@@ -607,106 +836,116 @@ class Bot:
                 if dd < first:
                     row.append(btn("·", "noop"))
                 elif dd.isoformat() == d.get("anchor"):
-                    row.append(btn(f"▶{day}", f"day:{dd.isoformat()}"))
+                    row.append(btn(f"▶{day}", f"day:{dd.isoformat()}", "primary"))
                 elif dd.isoformat() in sel:
-                    row.append(btn(f"✅{day}", f"day:{dd.isoformat()}"))
+                    row.append(btn(f"✅{day}", f"day:{dd.isoformat()}", "success"))
                 else:
                     row.append(btn(str(day), f"day:{dd.isoformat()}"))
             kb.append(row)
         if d.get("rng"):
-            kb.append([btn("↔️ Endi oxirgi kunni bosing (bekor qilish)" if d.get("anchor")
-                           else "↔️ Boshlang'ich kunni bosing (bekor qilish)", "rng")])
+            kb.append([btn(T(lg, "b_rng_b" if d.get("anchor") else "b_rng_a"), "rng", "primary")])
         else:
-            kb.append([btn("↔️ Oraliqni belgilash (masalan 25–30)", "rng")])
+            kb.append([btn(T(lg, "b_rng"), "rng")])
         if sel:
-            kb.append([btn(f"Davom etish ({len(sel)} ta sana) ➡️", "rdates_ok" if ret else "dates_ok")])
-            kb.append([btn("🧹 Tanlovni tozalash", "day_clear")])
-        kb.append([btn("⬅️ Orqaga", "back")])
-        route = route_name(d["t"], d["f"]) if ret else route_name(d["f"], d["t"])
-        text = (f"<b>{'⬅️ Qaytish: ' if ret else ''}{route}</b>\n"
-                f"Sanani bosing — bir nechta kunni belgilash mumkin. Ketma-ket kunlar uchun "
-                f"↔️ Oraliq tugmasini bosib, boshlang'ich va oxirgi kunni tanlang. "
-                f"Ko'pi bilan {MAX_DAYS} kun, hammasi bitta kuzatuv bo'ladi."
-                + (f"\n\nTanlangan: {dates_label(sel)}" if sel else ""))
+            kb.append([btn(T(lg, "b_next", n=len(sel)), "rdates_ok" if ret else "dates_ok", "success")])
+            kb.append([btn(T(lg, "b_clear"), "day_clear", "danger")])
+        kb.append([btn(T(lg, "b_back"), "back")])
+        route = route_name(d["t"], d["f"], lg) if ret else route_name(d["f"], d["t"], lg)
+        text = (f"<b>{T(lg, 'ret_prefix') if ret else '📅 '}{route}</b>\n"
+                + T(lg, "cal_help", n=MAX_DAYS)
+                + ("\n\n" + T(lg, "selected", s=dates_label(sel)) if sel else ""))
         if d.get("warn"):
             text += f"\n\n⚠️ {d.pop('warn')}"
         return text, kb
 
     def trains_menu(self, uid):
+        lg = self.lg(uid)
         d = self.drafts[uid]
         kb = []
         for t in d["trains"]:
             num = t["number"]
-            mark = "✅ " if num in d["sel"] else ""
-            kb.append([btn(f"{mark}{num} ({t.get('brand') or ''}) "
-                           f"({t['departureDate'][-5:]} → {t['arrivalDate'][-5:]})", f"tr:{num}")])
+            on = num in d["sel"]
+            kb.append([btn(f"{'✅ ' if on else ''}{num} ({t.get('brand') or ''}) "
+                           f"({t['departureDate'][-5:]} → {t['arrivalDate'][-5:]})", f"tr:{num}",
+                           "primary" if on else None)])
         if d["trains"]:
-            kb.append([btn("Barchasini tanlash" if len(d["sel"]) < len(d["trains"]) else
-                           "Tanlovni bekor qilish", "tr_all")])
-        kb.append([btn("⚙️ Filtrlar (vagon, vaqt, narx...)", "flt")])
+            kb.append([btn(T(lg, "b_all") if len(d["sel"]) < len(d["trains"]) else T(lg, "b_none"),
+                           "tr_all")])
+        kb.append([btn(T(lg, "b_filters"), "flt")])
         if d["rdates"]:
-            kb.append([btn(f"🔁 Qaytish: {dates_label(d['rdates'])} (o'zgartirish)", "ret"),
-                       btn("❌", "ret_del")])
+            kb.append([btn(T(lg, "b_ret_edit", d=dates_label(d["rdates"])), "ret"),
+                       btn("❌", "ret_del", "danger")])
         else:
-            kb.append([btn("🔁 Qaytish ham kerak (ikkala tomonga)", "ret")])
-        kb.append([btn("💾 O'zgarishlarni saqlash" if d.get("edit") else "▶️ Kuzatuvni boshlash", "go")])
-        kb.append([btn("⬅️ Orqaga", "back")])
-        fs = filter_summary(d["fl"], [])
-        text = (f"<b>{route_name(d['f'], d['t'])}</b> — {dates_label(d['dates'])}\n"
-                + (f"⬅️ Qaytish: {dates_label(d['rdates'])} — faqat ikkala tomonda ham joy "
-                   f"bo'lsa xabar beraman.\n" if d["rdates"] else "")
-                + "\nPoyezdlarni tanlang. Hech biri tanlanmasa, hammasi kuzatiladi."
+            kb.append([btn(T(lg, "b_ret"), "ret")])
+        kb.append([btn(T(lg, "b_save") if d.get("edit") else T(lg, "b_start"), "go", "success")])
+        kb.append([btn(T(lg, "b_back"), "back")])
+        fs = filter_summary(d["fl"], [], lg)
+        text = (f"🚆 <b>{route_name(d['f'], d['t'], lg)}</b> — {dates_label(d['dates'])}\n"
+                + (T(lg, "pair_note", d=dates_label(d["rdates"])) if d["rdates"] else "")
+                + "\n" + T(lg, "pick_trains")
                 + (f"\n\n{fs}" if fs else ""))
         if not d["trains"]:
-            text += "\n\n<i>Bu sanalarda poyezdlar topilmadi, lekin kuzatuvni boshlash mumkin.</i>"
+            text += "\n\n" + T(lg, "no_trains")
         return text, kb
 
     def filter_menu(self, uid):
+        lg = self.lg(uid)
         fl = self.drafts[uid]["fl"]
         ct = fl.get("ct", [])
-        types = [btn(("✅ " if n in ct else "") + n, f"fc:{n}") for n, _ in CAR_TYPES]
+        types = [btn(("✅ " if n in ct else "") + nm(n, lg), f"fc:{n}", "primary" if n in ct else None)
+                 for n, _ in CAR_TYPES]
+        lowmsg = not fl.get("nolw")
         kb = [types[0:3], types[3:5],
-              [btn(f"🕐 Jo'nash vaqti: {slot_name(fl.get('tm'))}", "fl_tm")],
-              [btn(("✅ " if fl.get("low") else "") + "Faqat pastki joy", "fl_low")],
-              [btn("Maks. narx: " + (money(fl["mx"]) if fl.get("mx") else "cheklovsiz"), "fl_mx")],
-              [btn(f"Kamida joy: {fl.get('mn') or 1}", "fl_mn")],
-              [btn(("❌" if fl.get("nolw") else "✅") + f" \"Joy kam qoldi\" xabari (≤{LOW_N})", "fl_lw")],
-              [btn("🧹 Filtrlarni tozalash", "fl_reset")],
-              [btn("⬅️ Orqaga", "flt_back")]]
-        return ("Bildirishnoma faqat tanlangan shartlarga mos joylar haqida keladi.\n"
-                "Jo'nash vaqti va narxni bosib, variantlarni almashtiring."), kb
+              [btn(T(lg, "b_time", s=slot_name(fl.get("tm"), lg)), "fl_tm", "primary" if fl.get("tm") else None)],
+              [btn(("✅ " if fl.get("low") else "") + T(lg, "b_low"), "fl_low", "primary" if fl.get("low") else None)],
+              [btn(T(lg, "b_maxp", s=money(fl["mx"], lg) if fl.get("mx") else T(lg, "nolimit")), "fl_mx",
+                   "primary" if fl.get("mx") else None)],
+              [btn(T(lg, "b_minn", n=fl.get("mn") or 1), "fl_mn", "primary" if (fl.get("mn") or 1) > 1 else None)],
+              [btn(("✅ " if lowmsg else "❌ ") + T(lg, "b_lowmsg", n=LOW_N), "fl_lw")],
+              [btn(T(lg, "b_freset"), "fl_reset", "danger"), btn(T(lg, "b_done"), "flt_back", "success")]]
+        return "⚙️ " + T(lg, "flt_help"), kb
 
     def card(self, w, cur=None, err=None, head=""):
-        text = head + f"<b>Kuzatuv: {watch_title(w)}</b>\n"
-        fs = filter_summary(w.get("fl") or {}, w.get("tr") or [])
+        lg = self.lg(w["u"])
+        text = head + f"<b>{T(lg, 'watch')}: {watch_title(w, lg)}</b>\n"
+        fs = filter_summary(w.get("fl") or {}, w.get("tr") or [], lg)
         if fs:
             text += fs + "\n"
         if w.get("rd"):
-            text += "<i>Faqat ikkala yo'nalishda ham joy bo'lsa xabar beraman.</i>\n"
+            text += T(lg, "pair_only") + "\n"
         text += "\n"
+        offs = []
         if err:
             text += f"⚠️ {html.escape(err)}\n"
         elif cur is not None:
             fw = [o for o in cur.values() if o["leg"] == "F"]
             rw = [o for o in cur.values() if o["leg"] == "R"]
             if not cur:
-                text += "Bo'sh joylar mavjud emas. Paydo bo'lishi bilan xabar beraman."
+                text += T(lg, "no_seats")
             else:
                 parts = []
-                for title, offs in (("➡️ <b>Borish</b>", fw), ("⬅️ <b>Qaytish</b>", rw)):
-                    if not w.get("rd") and title.startswith("⬅️"):
+                for title, legs in ((T(lg, "go"), fw), (T(lg, "back_leg"), rw)):
+                    if not w.get("rd") and legs is rw:
                         continue
-                    body = "\n\n".join(offer_text(o) for o in offs[:5]) or "Joy yo'q."
-                    if len(offs) > 5:
-                        body += f"\n\n… yana {len(offs) - 5} ta"
+                    body = "\n\n".join(offer_text(o, lg) for o in legs[:5]) or T(lg, "no_seat_short")
+                    if len(legs) > 5:
+                        body += "\n\n" + T(lg, "more_n", n=len(legs) - 5)
                     parts.append((title + "\n" if w.get("rd") else "") + body)
                 text += "\n\n".join(parts)
-        text += f"\n\n<i>So'nggi yangilanish: {now_str()}</i>"
-        kb = [[btn("✏️ O'zgartirish", f"edit:{w['i']}"), btn("🔄 Yangilash", f"ref:{w['i']}")],
-              [btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")],
-              [{"text": "🎫 Saytni ochish", "url": BUY_URL}],
-              [btn("🔁 Teskari yo'nalish", f"rev:{w['i']}"), btn("🏠 Asosiy menyu", "menu")]]
+                if fw and (rw or not w.get("rd")):
+                    offs = fw[:1] + rw[:1] if w.get("rd") else fw[:2]
+        text += "\n\n<i>" + T(lg, "updated", t=now_str()) + "</i>"
+        kb = buy_buttons(offs, 2, lg) or [[url_btn(T(lg, "b_site"), buy_home(lg))]]
+        kb += [[btn(T(lg, "b_refresh"), f"ref:{w['i']}", "primary"), btn(T(lg, "b_edit"), f"edit:{w['i']}")],
+               [btn(T(lg, "b_reverse"), f"rev:{w['i']}")],
+               [btn(T(lg, "b_stop"), f"stop:{w['i']}", "danger"), btn(T(lg, "b_menu"), "menu")]]
         return text, kb
+
+    def stop_confirm(self, uid, w):
+        lg = self.lg(uid)
+        return (T(lg, "stop_q", w=watch_title(w, lg)),
+                [[btn(T(lg, "b_stop_yes"), f"stopy:{w['i']}", "danger")],
+                 [btn(T(lg, "b_stop_no"), f"w:{w['i']}")]])
 
     def stats_screen(self):
         st = self.store
@@ -722,16 +961,18 @@ class Bot:
             routes[r] = routes.get(r, 0) + 1
         top = sorted(routes.items(), key=lambda x: -x[1])[:5]
         newest = sorted(st.users.items(), key=lambda x: x[1].get("since", ""), reverse=True)[:5]
+        ru = sum(1 for u in st.users.values() if u.get("lg") == "ru")
         n, secs = self.last_cycle
         up = int(time.time() - self.started)
         lines = [
             "📊 <b>Statistika</b>",
             "",
             f"👥 Foydalanuvchilar: <b>{len(st.users)}</b> (bugun yangi: {day.get('nu', 0)}, "
-            f"7 kunda faol: {active})",
+            f"7 kunda faol: {active}, ruscha: {ru})",
             f"🔎 Faol kuzatuvlar: <b>{len(st.watches)}</b> ({len(owners)} kishida)",
             f"🎉 Bilet xabarlari: bugun {day.get('nt', 0)}, jami {tot.get('nt', 0)}",
             f"⏳ \"Joy kam qoldi\": bugun {day.get('lw', 0)}, jami {tot.get('lw', 0)}",
+            f"💬 Takliflar: bugun {day.get('fb', 0)}, jami {tot.get('fb', 0)}",
             f"🌐 Saytga so'rovlar: bugun {day.get('rq', 0)}, jami {tot.get('rq', 0)}",
             f"🚫 Sayt bloklashi (429): bugun {day.get('bl', 0)}, jami {tot.get('bl', 0)}",
             f"⏱ So'nggi aylanish: {n} so'rov, {secs:.1f} s",
@@ -743,18 +984,90 @@ class Bot:
         if newest:
             lines += ["", "🆕 <b>Oxirgi foydalanuvchilar</b>"]
             for uid, u in newest:
-                nm = html.escape(u.get("name") or uid)
+                name = html.escape(u.get("name") or uid)
                 un = f" @{html.escape(u['un'])}" if u.get("un") else ""
                 cnt = len(st.mine(int(uid)))
                 blk = " (bloklagan)" if u.get("blk") else ""
-                lines.append(f"• {nm}{un} — {cnt} kuzatuv, {u.get('since', '')[:10]}{blk}")
+                lines.append(f"• {name}{un} — {cnt} kuzatuv, {u.get('since', '')[:10]}{blk}")
         lines.append(f"\n<i>{now_str()}</i>")
-        kb = [[btn("🔄 Yangilash", "stats")], [btn("🏠 Asosiy menyu", "menu")]]
+        kb = [[btn("🔄 Yangilash", "stats", "primary")], [btn("⬅️ Orqaga", "more")]]
         return "\n".join(lines), kb
+
+    # ------------------------------------------------ matn kiritish (taklif, e'lon, javob)
+    def ask_input(self, uid, mid, mode, text, cancel="more"):
+        lg = self.lg(uid)
+        self.drafts.pop(uid, None)
+        self.modes[uid] = dict(mode, back=cancel)
+        self.show(uid, None if self.is_note(uid, mid) else mid,
+                  (text, [[btn(T(lg, "b_cancel"), "inp_x", "danger")]]))
+
+    def who(self, uid):
+        u = self.store.user(uid)
+        name = html.escape(u.get("name") or str(uid))
+        un = f" @{html.escape(u['un'])}" if u.get("un") else ""
+        return f"{name}{un} (<code>{uid}</code>, {u.get('lg') or 'uz'})"
+
+    def on_input(self, uid, mode, text):
+        lg = self.lg(uid)
+        body = html.escape(text[:3500])
+        m = mode["m"]
+        if m == "fb":
+            u = self.store.user(uid)
+            fb = u.get("fb") or {}
+            if fb.get("d") != today().isoformat():
+                fb = {"d": today().isoformat(), "n": 0}
+            if fb["n"] >= 5:
+                self.send_ui(uid, *self.main_menu(uid, T(lg, "fb_limit")))
+                return
+            fb["n"] += 1
+            u["fb"] = fb
+            self.store.bump("fb")
+            self.send_note(self.admin, f"💬 <b>Taklif / muammo</b>\nKimdan: {self.who(uid)}\n\n{body}",
+                           [[btn("↩️ Javob yozish", f"reply:{uid}", "primary")]])
+            self.send_ui(uid, *self.main_menu(uid, T(lg, "fb_sent")))
+        elif m == "reply" and uid == self.admin:
+            to = mode["to"]
+            ok = self.send_note(to, T(self.lg(to), "admin_reply", t=body))
+            note = "✅ Javob yuborildi.\n\n" if ok else "⚠️ Yuborilmadi: foydalanuvchi botni bloklagan.\n\n"
+            self.send_ui(uid, *self.main_menu(uid, note))
+        elif m == "bc" and uid == self.admin:
+            n = sum(1 for u in self.store.users.values() if not u.get("blk"))
+            self.modes[uid] = {"m": "bc_ready", "text": body}
+            self.send_ui(uid, f"📣 <b>E'lon ko'rinishi</b>\n\n📣 <b>E'lon</b>\n\n{body}\n\n"
+                              f"<i>{n} ta foydalanuvchiga yuboriladi.</i>",
+                         [[btn(f"✅ Yuborish ({n} kishiga)", "bc_send", "success")],
+                          [btn("✏️ Qayta yozish", "bc"), btn("❌ Bekor qilish", "bc_x", "danger")]])
+
+    def broadcast(self, text):
+        sent = fail = 0
+        heads = {"uz": "📣 <b>E'lon</b>\n\n", "ru": "📣 <b>Объявление</b>\n\n"}
+        try:
+            for uid in list(self.store.users):
+                u = self.store.user(int(uid))
+                if u.get("blk"):
+                    continue
+                try:
+                    if self.send_note(int(uid), heads.get(u.get("lg") or "uz", heads["uz"]) + text):
+                        sent += 1
+                    else:
+                        fail += 1
+                except Exception as e:
+                    fail += 1
+                    log("e'lon yuborilmadi:", uid, e)
+                time.sleep(0.07)  # Telegram cheklovi: sekundiga ~30 xabar
+            self.store.save()
+            log(f"e'lon: {sent} ta yuborildi, {fail} ta yo'q")
+            self.send_ui(self.admin, *self.main_menu(
+                self.admin, f"📣 E'lon yuborildi: <b>{sent}</b> ta. Yetib bormadi: {fail} ta.\n\n"))
+        except Exception as e:
+            log("e'lon xato:", repr(e))
+        finally:
+            self.bc_busy = False
 
     # ------------------------------------------------ ma'lumot
     def new_draft(self, uid, f=None, t=None):
         td = today()
+        self.modes.pop(uid, None)
         self.drafts[uid] = {"f": f, "t": t, "dates": [], "rdates": [], "ym": (td.year, td.month),
                             "trains": [], "sel": [], "fl": {}, "step": "from", "anchor": None}
         return self.drafts[uid]
@@ -813,78 +1126,143 @@ class Bot:
     def handle_callback(self, uid, data, mid):
         st = self.store
         d = self.drafts.get(uid)
-
+        lg = self.lg(uid)
         if data == "noop":
             return
+        mode = self.modes.pop(uid, None)  # har qanday tugma matn kutishni tugatadi
+        here = None if self.is_note(uid, mid) else mid  # bilet xabari o'z joyida qoladi
+
         if data == "menu":
             self.drafts.pop(uid, None)
-            self.show(uid, mid, self.main_menu(uid))
+            self.modes.pop(uid, None)
+            self.show(uid, here, self.main_menu(uid))
+            return
+        if data == "more":
+            self.drafts.pop(uid, None)
+            self.show(uid, here, self.more_menu(uid))
+            return
+        if data == "help":
+            self.show(uid, here, self.help_screen(uid))
+            return
+        if data == "lang":
+            u = st.user(uid)
+            u["lg"] = "uz" if lg == "ru" else "ru"
+            self.show(uid, here, self.more_menu(uid))
+            return
+        if data.startswith("lang:"):
+            st.user(uid)["lg"] = data[5:] if data[5:] in LANGS else "uz"
+            self.show(uid, here, self.main_menu(uid))
+            return
+        if data == "fb":
+            self.ask_input(uid, mid, {"m": "fb"}, T(lg, "fb_ask"))
+            return
+        if data == "inp_x":
+            back = (mode or {}).get("back", "more")
+            self.show(uid, here, self.more_menu(uid) if back == "more" else self.main_menu(uid))
             return
         if data == "stats":
             if uid == self.admin:
-                self.show(uid, mid, self.stats_screen())
+                self.show(uid, here, self.stats_screen())
+            return
+        if uid == self.admin and data.startswith("reply:"):
+            to = int(data[6:])
+            self.ask_input(uid, mid, {"m": "reply", "to": to},
+                           f"↩️ {self.who(to)} ga javob yozing — bitta matn bilan.", cancel="menu")
+            return
+        if uid == self.admin and data == "bc":
+            if self.bc_busy:
+                self.show(uid, here, self.main_menu(uid, "⏳ Oldingi e'lon hali yuborilmoqda.\n\n"))
+                return
+            n = sum(1 for u in st.users.values() if not u.get("blk"))
+            self.ask_input(uid, mid, {"m": "bc"},
+                           f"📣 <b>E'lon yuborish</b>\n\nMatnni bitta xabar bilan yozib yuboring. "
+                           f"Yuborishdan oldin ko'rsataman. Hammasi bo'lib {n} ta foydalanuvchi.\n\n"
+                           f"<i>Ikkala tilda yozsangiz, hamma tushunadi.</i>")
+            return
+        if uid == self.admin and data == "bc_x":
+            self.show(uid, here, self.more_menu(uid))
+            return
+        if uid == self.admin and data == "bc_send":
+            if not mode or mode.get("m") != "bc_ready" or self.bc_busy:
+                self.show(uid, here, self.more_menu(uid))
+                return
+            self.bc_busy = True
+            self.show(uid, here, ("⏳ E'lon yuborilmoqda... Tugagach xabar beraman.", []))
+            threading.Thread(target=self.broadcast, args=(mode["text"],), daemon=True).start()
             return
         if data == "new":
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, mid, self.main_menu(
-                    uid, f"⚠️ Ko'pi bilan {self.limit(uid)} ta kuzatuv. Avval birini to'xtating.\n\n"))
+                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
                 return
             self.new_draft(uid)
-            self.show(uid, mid, self.city_menu("Qayerdan?", "from"))
+            self.show(uid, here, self.city_menu(uid, T(lg, "from_q"), "from"))
+            return
+        if data == "chk":
+            mine = st.mine(uid)
+            if not mine:
+                self.show(uid, here, self.main_menu(uid))
+                return
+            for i, w in enumerate(mine):
+                cur, err = self.refresh_watch(w)
+                w["m"] = self.show(uid, here if i == 0 else None, self.card(w, cur, err))
             return
         if data.startswith(("w:", "ref:")):
             w = st.get(int(data.split(":")[1]), uid)
             if not w:
-                self.show(uid, mid, self.main_menu(uid))
+                self.show(uid, here, self.main_menu(uid))
                 return
             cur, err = self.refresh_watch(w)
-            w["m"] = self.show(uid, mid, self.card(w, cur, err))
+            w["m"] = self.show(uid, here, self.card(w, cur, err))
             return
         if data.startswith("stop:"):
             w = st.get(int(data[5:]), uid)
+            if not w:
+                self.show(uid, here, self.main_menu(uid))
+                return
+            self.show(uid, here, self.stop_confirm(uid, w))
+            return
+        if data.startswith("stopy:"):
+            w = st.get(int(data[6:]), uid)
             note = ""
             if w:
                 if w.get("m") and w["m"] != mid:
                     self.tg.delete(uid, [w["m"]])
                 st.remove(w["i"])
-                note = f"⏹ To'xtatildi: {watch_title(w)}\n\n"
-            if self.is_note(uid, mid):
-                mid = None  # bilet xabari o'z joyida qoladi, menyu alohida chiqadi
-            self.show(uid, mid, self.main_menu(uid, note))
+                note = T(lg, "stopped", w=watch_title(w, lg))
+            self.show(uid, here, self.main_menu(uid, note))
             return
         if data.startswith("rev:"):
             w = st.get(int(data[4:]), uid)
             if w:
                 if len(st.mine(uid)) >= self.limit(uid):
-                    self.show(uid, mid, self.main_menu(
-                        uid, f"⚠️ Ko'pi bilan {self.limit(uid)} ta kuzatuv.\n\n"))
+                    self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
                     return
                 d = self.new_draft(uid, w["t"], w["f"])
                 d["step"] = "dates"
-                self.show(uid, mid, self.calendar_menu(uid))
+                self.show(uid, here, self.calendar_menu(uid))
             return
         if data.startswith("edit:"):
             w = st.get(int(data[5:]), uid)
             if not w:
-                self.show(uid, mid, self.main_menu(uid))
+                self.show(uid, here, self.main_menu(uid))
                 return
             d = self.new_draft(uid, w["f"], w["t"])
             first = date.fromisoformat(min(w["ds"]))
             d.update(dates=list(w["ds"]), rdates=list(w.get("rd") or []), sel=list(w.get("tr") or []),
                      fl=json.loads(json.dumps(w.get("fl") or {})), edit=w["i"], step="dates",
                      ym=(first.year, first.month))
-            self.show(uid, mid, self.calendar_menu(uid))
+            self.show(uid, here, self.calendar_menu(uid))
             return
 
         if d is None:  # eski xabardagi tugma
-            self.show(uid, mid, self.main_menu(uid))
+            self.show(uid, here, self.main_menu(uid))
             return
+        mid = here
 
         if data.startswith("from:"):
             d["f"] = data[5:]
             d["step"] = "to"
-            self.show(uid, mid, self.city_menu(f"Qayerdan: <b>{CITY[d['f']]}</b>\nQayerga?",
-                                               "to", exclude=d["f"]))
+            self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
         elif data.startswith("to:"):
             d["t"] = data[3:]
             d["step"] = "dates"
@@ -925,7 +1303,7 @@ class Bot:
             sel.sort()
             if len(sel) > MAX_DAYS:
                 del sel[MAX_DAYS:]
-                d["warn"] = f"Bitta kuzatuvda ko'pi bilan {MAX_DAYS} kun — ortiqchasi olib tashlandi."
+                d["warn"] = T(lg, "max_days", n=MAX_DAYS)
             self.show(uid, mid, self.calendar_menu(uid))
         elif data == "day_clear":
             d["rdates" if d["step"] == "rdates" else "dates"].clear()
@@ -934,7 +1312,7 @@ class Bot:
         elif data == "dates_ok":
             d["step"] = "trains"
             d["anchor"], d["rng"] = None, False
-            self.tg.edit(uid, mid, "⏳ Poyezdlar qidirilmoqda...")
+            mid = self.show(uid, mid, (T(lg, "searching"), []))
             self.load_trains(d)
             nums = {t["number"] for t in d["trains"]}
             d["sel"] = [x for x in d["sel"] if x in nums] if nums else d["sel"]
@@ -1010,11 +1388,10 @@ class Bot:
                     self.show(uid, mid, self.main_menu(uid))
             elif step == "to":
                 d["step"] = "from"
-                self.show(uid, mid, self.city_menu("Qayerdan?", "from"))
+                self.show(uid, mid, self.city_menu(uid, T(lg, "from_q"), "from"))
             elif step == "dates":
                 d["step"] = "to"
-                self.show(uid, mid, self.city_menu(f"Qayerdan: <b>{CITY[d['f']]}</b>\nQayerga?",
-                                                   "to", exclude=d["f"]))
+                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
             elif step == "trains":
                 d["step"] = "dates"
                 self.show(uid, mid, self.calendar_menu(uid))
@@ -1024,6 +1401,7 @@ class Bot:
 
     def start_watch(self, uid, mid):
         st = self.store
+        lg = self.lg(uid)
         d = self.drafts.pop(uid)
         fl = {k: v for k, v in d["fl"].items() if v}
         tr = d["sel"] if d["sel"] and len(d["sel"]) < len(d["trains"]) else []
@@ -1032,14 +1410,13 @@ class Bot:
         w = st.get(d.get("edit"), uid) if d.get("edit") else None
         if w:
             w.update(fields)
-            head = "✏️ Kuzatuv o'zgartirildi.\n\n"
+            head = T(lg, "edited")
         else:
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, mid, self.main_menu(
-                    uid, f"⚠️ Ko'pi bilan {self.limit(uid)} ta kuzatuv.\n\n"))
+                self.show(uid, mid, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
                 return
             w = st.add(dict(fields, u=uid, s={}, lw=[], b=0))
-            head = "✅ Kuzatuv boshlandi. Joy paydo bo'lishi bilan xabar beraman.\n\n"
+            head = T(lg, "started")
         cur, err = self.refresh_watch(w)
         self.save_watch(w, cur)
         w["m"] = self.show(uid, mid, self.card(w, cur, err, head))
@@ -1049,8 +1426,16 @@ class Bot:
         text = (m.get("text") or "").strip()
         self.tg.delete(uid, [m["message_id"]])
         self.clean(uid)
+        mode = self.modes.pop(uid, None)
+        if mode and mode["m"] in ("fb", "reply", "bc") and text and not text.startswith("/"):
+            self.on_input(uid, mode, text)
+            self.store.save()
+            return
         self.drafts.pop(uid, None)
-        if text.startswith("/stats") and uid == self.admin:
+        u = self.store.user(uid)
+        if not u.get("lg") and not text.startswith(("/stats", "/check", "/list", "/help")):
+            self.send_ui(uid, *self.lang_menu())
+        elif text.startswith("/stats") and uid == self.admin:
             self.send_ui(uid, *self.stats_screen())
         elif text.startswith("/check") or text.startswith("/list"):
             mine = self.store.mine(uid)
@@ -1059,6 +1444,8 @@ class Bot:
                 w["m"] = self.send_ui(uid, *self.card(w, cur, err))
             if not mine:
                 self.send_ui(uid, *self.main_menu(uid))
+        elif text.startswith("/help"):
+            self.send_ui(uid, *self.help_screen(uid))
         else:
             self.send_ui(uid, *self.main_menu(uid))
         self.store.save()
@@ -1159,22 +1546,22 @@ class Bot:
                 except Exception as e:
                     log("kartani yangilab bo'lmadi:", e)
 
-        stop_kb = [[btn("⏹ Kuzatuvni to'xtatish", f"stop:{w['i']}")]]
+        lg = self.lg(uid)
+        stop_kb = [[btn(T(lg, "b_stop_long"), f"stop:{w['i']}", "danger")]]
+        route = T(lg, "route", r=route_name(w['f'], w['t'], lg))
         if fresh and ready:
             log("YANGI JOY:", uid, watch_title(w))
             if paired:
                 ff = [o for o in fresh if o["leg"] == "F"] + [o for o in fw if o not in fresh]
                 rr = [o for o in fresh if o["leg"] == "R"] + [o for o in rw if o not in fresh]
-                text = ("🎉 <b>Ikkala yo'nalishda ham joy bor!</b>\n\n"
-                        f"<b>Yo'nalish:</b> {route_name(w['f'], w['t'])} ⇄\n\n"
-                        "➡️ <b>Borish</b>\n" + "\n\n".join(offer_text(o) for o in ff[:3])
-                        + "\n\n⬅️ <b>Qaytish</b>\n" + "\n\n".join(offer_text(o) for o in rr[:3]))
-                kb = buy_buttons(ff, 2) + buy_buttons(rr, 2)
+                text = (T(lg, "both") + "\n\n" + route + " ⇄\n\n"
+                        + T(lg, "go") + "\n" + "\n\n".join(offer_text(o, lg) for o in ff[:3])
+                        + "\n\n" + T(lg, "back_leg") + "\n" + "\n\n".join(offer_text(o, lg) for o in rr[:3]))
+                kb = buy_buttons(ff, 2, lg) + buy_buttons(rr, 2, lg)
             else:
-                text = ("🎉 <b>Yangi bilet ochildi!</b>\n\n"
-                        f"<b>Yo'nalish:</b> {route_name(w['f'], w['t'])}\n\n"
-                        + "\n\n".join(offer_text(o) for o in fresh[:6]))
-                kb = buy_buttons(fresh)
+                text = (T(lg, "fresh") + "\n\n" + route + "\n\n"
+                        + "\n\n".join(offer_text(o, lg) for o in fresh[:6]))
+                kb = buy_buttons(fresh, 4, lg)
             if self.send_note(uid, text, kb + stop_kb):
                 st = self.store
                 st.bump("nt")
@@ -1182,10 +1569,9 @@ class Bot:
             changed = True
         elif lows:
             log("JOY KAM:", uid, watch_title(w))
-            text = ("⏳ <b>Joy kam qoldi!</b>\n\n"
-                    f"<b>Yo'nalish:</b> {route_name(w['f'], w['t'])}\n\n"
-                    + "\n\n".join(offer_text(o) for o in lows[:6]))
-            if self.send_note(uid, text, buy_buttons(lows) + stop_kb):
+            text = (T(lg, "low") + "\n\n" + route + "\n\n"
+                    + "\n\n".join(offer_text(o, lg) for o in lows[:6]))
+            if self.send_note(uid, text, buy_buttons(lows, 4, lg) + stop_kb):
                 self.store.bump("lw")
             changed = True
         return changed
@@ -1356,8 +1742,16 @@ def main():
     me = tg.call("getMe")
     log("bot:", "@" + me["username"])
     cmds = [{"command": "start", "description": "Asosiy menyu"},
-            {"command": "check", "description": "Kuzatuvlarimni hozir tekshirish"}]
+            {"command": "check", "description": "Kuzatuvlarimni hozir tekshirish"},
+            {"command": "help", "description": "Bot qanday ishlaydi"}]
     tg.call("setMyCommands", commands=cmds)
+    try:
+        tg.call("setMyCommands", language_code="ru", commands=[
+            {"command": "start", "description": "Главное меню"},
+            {"command": "check", "description": "Проверить мои отслеживания"},
+            {"command": "help", "description": "Как работает бот"}])
+    except Exception as e:
+        log("ruscha buyruqlar:", e)
     admin = int(TG_CHAT_ID)
     try:  # adminning o'zida /stats ham ko'rinadi
         tg.call("setMyCommands", commands=cmds + [{"command": "stats", "description": "Statistika"}],
