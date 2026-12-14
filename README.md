@@ -20,6 +20,9 @@ Google Cloud xarajatlari: billing hisobida **$1 lik byudjet** bor. Xarajat chiqs
 yoki oy oxiriga $1 dan oshishi kutilsa), Google Pub/Sub (`billing-alerts` → `billing-alerts-bot`)
 orqali bot buni **faqat adminga** Telegram'da yozadi (`BILLING_SUB` o'zgaruvchisi), email ham keladi.
 
+Yurak urishi: bot sog' bo'lsa har ~4 daqiqada healthchecks.io'ga signal yuboradi (`HC_URL`).
+15 daqiqa signal kelmasa (server o'chgan, bot osilgan), healthchecks.io adminga Telegram/email yozadi.
+
 GitHub Actions'dagi `bilet-bot` workflow o'chirilgan (zaxira sifatida qoldi). Uni server bilan
 bir vaqtda **yoqmang** — xabarlar ikki marta keladi.
 

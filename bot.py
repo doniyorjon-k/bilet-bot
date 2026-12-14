@@ -15,6 +15,9 @@ Muhit o'zgaruvchilari:
   BILLING_SUB     - Google Cloud byudjet ogohlantirishlari keladigan Pub/Sub obunasi
                     (projects/../subscriptions/..); berilsa, xarajat chiqqanda faqat
                     adminga xabar yuboradi. Faqat Google Cloud serverida ishlaydi.
+  HC_URL          - "yurak urishi" manzili (healthchecks.io). Bot sog' bo'lsa, har
+                    ~5 daqiqada shu manzilga signal yuboradi; signal kelmay qolsa,
+                    healthchecks.io adminga xabar beradi.
 """
 
 import base64
@@ -74,6 +77,8 @@ CHECK_INTERVALS = [max(5, int(x)) for x in
                    os.environ.get("CHECK_INTERVAL", "10,15,20").split(",") if x.strip()]
 MAX_RUNTIME = int(os.environ.get("MAX_RUNTIME", "0"))
 BILLING_SUB = os.environ.get("BILLING_SUB", "").strip()
+HC_URL = os.environ.get("HC_URL", "").strip()
+HC_EVERY = 240        # yurak urishi oralig'i, soniya
 
 
 def log(*a):
@@ -505,6 +510,8 @@ class Bot:
         self.started = time.time()
         self.last_cycle = (0, 0.0)  # (so'rovlar soni, soniya)
         self.hits = {}         # oddiy spam himoyasi
+        self.tg_alive = time.time()  # Telegram tsikli oxirgi marta aylangan payt
+        self.hc_last = 0
 
     # ------------------------------------------------ toza chat
     def send_ui(self, uid, text, kb=None, silent=False):
@@ -1213,7 +1220,24 @@ class Bot:
                 delay = self.backoff
             except Exception as e:
                 log("check_all xato:", repr(e))
-            stop.wait(max(5, delay))
+            # uzoq kutishda ham (sayt bloklaganda) yurak urishi to'xtamasin
+            end = time.time() + max(5, delay)
+            while not stop.is_set() and time.time() < end:
+                self.heartbeat()
+                stop.wait(min(60, max(0, end - time.time())))
+
+    def heartbeat(self):
+        """Tekshiruv ham, Telegram tsikli ham ishlayotgan bo'lsa — "tirikman" signali."""
+        if not HC_URL or time.time() - self.hc_last < HC_EVERY:
+            return
+        if time.time() - self.tg_alive > 180:
+            log("yurak urishi: Telegram tsikli 3 daqiqadan beri jim — signal yuborilmadi")
+            return
+        self.hc_last = time.time()
+        try:
+            requests.get(HC_URL, timeout=10)
+        except requests.RequestException as e:
+            log("yurak urishi yuborilmadi:", type(e).__name__)
 
 
 # ================================================================ Google Cloud xarajatlari
@@ -1366,6 +1390,7 @@ def main():
             stop.set()
             store.save()
             return
+        bot.tg_alive = time.time()
         try:
             for upd in tg.updates(25):
                 cq = upd.get("callback_query")
