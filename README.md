@@ -8,10 +8,21 @@ Bot **Google Cloud**'dagi bepul e2-micro serverda (loyiha `bilet-bot-125190`, us
 systemd xizmati sifatida doimiy ishlaydi: server qayta yonsa ham o'zi ishga tushadi.
 Holat serverda `/var/lib/bilet-bot/state.json`, token `/etc/bilet-bot.env` (faqat root o'qiydi).
 
-Kodni yangilash (GitHub'ga push qilingandan keyin):
+Kodni yangilash: **avtomatik**. Server har 10 daqiqada GitHub'ni tekshiradi (`bilet-autoupdate.timer`):
+yangi kod bo'lsa — sintaksisini tekshiradi, o'rnatadi, bot ishga tushmasa eski versiyaga qaytaradi
+va adminga Telegram'da yozadi. Darhol yangilash kerak bo'lsa:
 ```
-gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command bilet-update
+gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command "sudo bilet-autoupdate"
 ```
+Zaxira: har kuni 03:00 (Toshkent) holat `gs://bilet-bot-125190-backup/SANA/` ga nusxalanadi
+(`bilet-backup.timer`), 30 kundan eskisi o'zi o'chadi. Tiklash:
+```
+gcloud storage cp gs://bilet-bot-125190-backup/SANA/state.json /tmp/ && sudo systemctl stop bilet-bot \
+  && sudo install -o bilet -g bilet -m 600 /tmp/state.json /var/lib/bilet-bot/state.json && sudo systemctl start bilet-bot
+```
+Xavfsizlik: Debian xavfsizlik yangilanishlarini o'zi o'rnatadi (unattended-upgrades);
+qayta yuklash kerak bo'lsa, 04:00 (Toshkent) da o'zi qayta yuklanadi.
+
 Loglar:
 ```
 gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command "sudo journalctl -u bilet-bot -n 50 -o cat"
