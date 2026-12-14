@@ -65,6 +65,18 @@ AIR_PRICE_STEPS = [0, 400000, 600000, 800000, 1000000, 1500000]
 def is_air(code):
     return bool(code) and str(code).isalpha()
 
+
+TRANSPORT_ICON = {"rail": "🚆", "air": "✈️", "bus": "🚌"}
+
+
+def kind(code):
+    """Shahar kodidan transport turi: 'air' (aeroport, TAS), 'rail' (temir yo'l, 2900000)."""
+    return "air" if is_air(code) else "rail"
+
+
+def tp_icon(code):
+    return TRANSPORT_ICON[kind(code)]
+
 CLASS_NAMES = {
     "1С": "Biznes", "2Е": "Ekonom", "2В": "O'rindiqli", "2С": "O'rindiqli",
     "1Б": "SV", "1Л": "Lyuks", "2К": "Kupe", "2Л": "Kupe", "3П": "Plaskart",
@@ -398,7 +410,7 @@ def offer_text(o, lg="uz"):
     seats = T(lg, "seats", n=o["n"])
     if o["lower"] is not None:
         seats += T(lg, "seats_lu", l=o["lower"], u=o["upper"])
-    return (f"<b>{o['num']} ({o['brand']})</b>\n"
+    return (f"<b>🚆 {o['num']} ({o['brand']})</b>\n"
             f"<i>{o['dep']} → {o['arv']}</i>\n"
             f"├── {T(lg, 'car')}: {ctype_name(o['ctype'], lg)}\n"
             f"├── {T(lg, 'cls')}: {cls}{f' ({nm(nice, lg)})' if nice else ''}\n"
@@ -531,9 +543,9 @@ TXT = {
     "n_watches": ("Kuzatuvlaringiz: <b>{n} ta</b>. Ochish uchun bosing.",
                   "Ваши отслеживания: <b>{n}</b>. Нажмите, чтобы открыть."),
     "no_watches": ("Hozircha kuzatuv yo'q. Kuzatuv boshlang — joy chiqishi bilan xabar beraman. "
-                   "Yoki 🔍 hozir qaysi poyezdlarda joy borligini ko'ring 👇",
+                   "Yoki 🔍 hozir qaysi 🚆 poyezd va ✈️ reyslarda joy borligini ko'ring 👇",
                    "Пока нет отслеживаний. Начните отслеживание — сообщу, как только появятся места. "
-                   "Или 🔍 посмотрите, где места есть прямо сейчас 👇"),
+                   "Или 🔍 посмотрите, где места есть прямо сейчас: 🚆 поезда и ✈️ рейсы 👇"),
     "b_quick": ("🔍 Hozir qidirish", "🔍 Поиск сейчас"),
     "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
     "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
@@ -548,31 +560,33 @@ TXT = {
     "b_lang": ("🌐 Til: O'zbekcha → Русский", "🌐 Язык: Русский → O'zbekcha"),
     "b_help": ("❓ Bot qanday ishlaydi", "❓ Как работает бот"),
     "help": ("❓ <b>Bot qanday ishlaydi</b>\n\n"
-             "1. <b>➕ Yangi kuzatuv</b> — qayerdan, qayerga va sana(lar)ni tanlang.\n"
-             "2. Xohlasangiz poyezd, vagon turi, jo'nash vaqti va narx bo'yicha filtr qo'ying.\n"
-             "3. Bot saytni har 10–20 soniyada tekshiradi. Joy paydo bo'lsa, darhol xabar keladi; "
+             "1. <b>➕ Yangi kuzatuv</b> — 🚆 Poyezd yoki ✈️ Samolyot, qayerdan, qayerga va sana(lar)ni tanlang.\n"
+             "2. Xohlasangiz 🚆 poyezd, vagon turi, jo'nash vaqti va narx bo'yicha filtr qo'ying.\n"
+             "3. 🚆 Bot saytni har 10–20 soniyada tekshiradi. Joy paydo bo'lsa, darhol xabar keladi; "
              "<b>🛒 Band qilish</b> tugmasi saytning o'zida o'sha poyezdni ochadi.\n\n"
              "• Bitta kuzatuvda {d} kungacha sana\n"
              "• 🔁 Qaytish bilan: ikkala tomonda ham joy bo'lsa xabar beradi\n"
              "• ⏳ Joy {low} tadan kam qolsa ogohlantiradi\n"
              "• Bir kishiga {n} tagacha kuzatuv\n\n"
-             "<b>🔍 Hozir qidirish</b> — kuzatuvsiz, shu zahoti qaysi poyezdlarda joy borligini ko'rsatadi.\n"
-             "<b>⭐ Sevimli yo'nalishlar</b> — tez-tez tanlaganlaringiz menyuda turadi, bir bosishda tanlanadi.\n"
+             "<b>🔍 Hozir qidirish</b> — kuzatuvsiz, shu zahoti qaysi 🚆 poyezd va ✈️ reyslarda joy borligini ko'rsatadi.\n"
+             "<b>⭐ Sevimli yo'nalishlar</b> — shahar tanlashda tepada turadi (🚆 va ✈️ uchun alohida, 2 tadan), "
+             "bir bosishda tanlanadi.\n"
              "<b>⏰</b> Kuzatuv sanalari o'tib ketsa, xabar beraman va yangi sanaga qo'yishni taklif qilaman.\n\n"
              "<b>✈️ Samolyot</b> — shahar tanlashda ✈️ ni bosing: Silk Avia reyslari. Arzonroq tarif "
              "ochilsa yoki narx tushsa xabar keladi; sayt har 2 daqiqada tekshiriladi.\n\n"
              "Bilet sotib olish va to'lov saytning o'zida qilinadi — bot faqat xabar beradi.",
              "❓ <b>Как работает бот</b>\n\n"
-             "1. <b>➕ Новое отслеживание</b> — выберите откуда, куда и дату(ы).\n"
-             "2. При желании задайте фильтр: поезд, тип вагона, время отправления, цена.\n"
-             "3. Бот проверяет сайт каждые 10–20 секунд. Как только появятся места, придёт "
+             "1. <b>➕ Новое отслеживание</b> — выберите 🚆 Поезд или ✈️ Самолёт, откуда, куда и дату(ы).\n"
+             "2. При желании задайте фильтр: 🚆 поезд, тип вагона, время отправления, цена.\n"
+             "3. 🚆 Бот проверяет сайт каждые 10–20 секунд. Как только появятся места, придёт "
              "сообщение; кнопка <b>🛒 Забронировать</b> откроет этот поезд на самом сайте.\n\n"
              "• До {d} дат в одном отслеживании\n"
              "• 🔁 С обратным билетом: сообщу, когда места есть в обе стороны\n"
              "• ⏳ Предупрежу, если мест осталось {low} или меньше\n"
              "• До {n} отслеживаний на человека\n\n"
-             "<b>🔍 Поиск сейчас</b> — без отслеживания, сразу покажет, в каких поездах есть места.\n"
-             "<b>⭐ Избранные направления</b> — частые маршруты стоят в меню, выбираются одним нажатием.\n"
+             "<b>🔍 Поиск сейчас</b> — без отслеживания, сразу покажет, где есть места: 🚆 поезда и ✈️ рейсы.\n"
+             "<b>⭐ Избранные направления</b> — вверху при выборе города (отдельно для 🚆 и ✈️, по 2), "
+             "выбираются одним нажатием.\n"
              "<b>⏰</b> Когда даты отслеживания пройдут, сообщу и предложу поставить на новую дату.\n\n"
              "<b>✈️ Самолёт</b> — при выборе города нажмите ✈️: рейсы Silk Avia. Сообщу, если откроется "
              "более дешёвый тариф или цена снизится; сайт проверяется каждые 2 минуты.\n\n"
@@ -621,7 +635,7 @@ TXT = {
                  "⚠️ Сегодня отправлено слишком много сообщений. Попробуйте завтра.\n\n"),
     "admin_reply": ("💬 <b>Bot egasidan javob:</b>\n\n{t}", "💬 <b>Ответ владельца бота:</b>\n\n{t}"),
     # shaharlar, kalendar
-    "from_q": ("🚉 <b>Qayerdan?</b>", "🚉 <b>Откуда?</b>"),
+    "from_q": ("🚆 <b>Qayerdan?</b>", "🚆 <b>Откуда?</b>"),
     "to_q": ("Qayerdan: <b>{c}</b>\n🏁 <b>Qayerga?</b>", "Откуда: <b>{c}</b>\n🏁 <b>Куда?</b>"),
     "ret_prefix": ("⬅️ Qaytish: ", "⬅️ Обратно: "),
     "cal_help": ("Sanani bosing — bir nechta kunni belgilash mumkin. Ketma-ket kunlar uchun "
@@ -638,7 +652,7 @@ TXT = {
     "b_clear": ("🧹 Tanlovni tozalash", "🧹 Очистить выбор"),
     "max_days": ("Bitta kuzatuvda ko'pi bilan {n} kun — ortiqchasi olib tashlandi.",
                  "Не больше {n} дней в одном отслеживании — лишние убраны."),
-    "searching": ("⏳ Poyezdlar qidirilmoqda...", "⏳ Ищу поезда..."),
+    "searching": ("🚆 Poyezdlar qidirilmoqda...", "🚆 Ищу поезда..."),
     # poyezdlar
     "pair_note": ("⬅️ Qaytish: {d} — faqat ikkala tomonda ham joy bo'lsa xabar beraman.\n",
                   "⬅️ Обратно: {d} — сообщу, только когда места есть в обе стороны.\n"),
@@ -728,8 +742,8 @@ TXT = {
 
 # samolyot uchun boshqacha matnlar (qolganlari umumiy)
 TXT_AIR = {
-    "from_q": ("🛫 <b>Qayerdan?</b>", "🛫 <b>Откуда?</b>"),
-    "searching": ("⏳ Reyslar qidirilmoqda...", "⏳ Ищу рейсы..."),
+    "from_q": ("✈️ <b>Qayerdan?</b>", "✈️ <b>Откуда?</b>"),
+    "searching": ("✈️ Reyslar qidirilmoqda...", "✈️ Ищу рейсы..."),
     "pick_trains": ("Reyslarni tanlang. Hech biri tanlanmasa, hammasi kuzatiladi.",
                     "Выберите рейсы. Если ничего не выбрать — отслеживаются все."),
     "no_trains": ("<i>Bu sanalarda reys topilmadi, lekin kuzatuvni boshlash mumkin.</i>",
@@ -923,7 +937,7 @@ class Store:
 
 
 def route_name(f, t, lg="uz"):
-    return f"{'✈️ ' if is_air(f) else ''}{city(f, lg)} → {city(t, lg)}"
+    return f"{tp_icon(f)} {city(f, lg)} → {city(t, lg)}"
 
 
 def dates_label(ds):
@@ -1072,22 +1086,19 @@ class Bot:
         mine = self.store.mine(uid)
         kb = [[btn(T(lg, "b_new"), "new", "success")],
               [btn(T(lg, "b_quick"), "qs")]]
-        kb += [[btn(f"🔎 {watch_title(w, lg)}", f"w:{w['i']}", "primary")] for w in mine]
-        busy = {(w["f"], w["t"]) for w in mine}
-        kb += [[btn(f"⭐ {route_name(f, t, lg)}", f"fav:{f}:{t}")]
-               for f, t in self.favs(uid) if (f, t) not in busy][:2]
+        kb += [[btn(watch_title(w, lg), f"w:{w['i']}", "primary")] for w in mine]
         kb.append(([btn(T(lg, "b_checkall"), "chk")] if mine else []) + [btn(T(lg, "b_more"), "more")])
         text = (note + T(lg, "title") + "\n" + T(lg, "intro") + "\n\n"
                 + (T(lg, "n_watches", n=len(mine)) if mine else T(lg, "no_watches")))
         return text, kb
 
-    def favs(self, uid, n=3):
-        """Tez-tez tanlangan yo'nalishlar: [(f, t)], ko'pi bilan n ta."""
+    def favs(self, uid, n=3, tp=None):
+        """Tez-tez tanlangan yo'nalishlar: [(f, t)], ko'pi bilan n ta; tp berilsa — faqat shu transport."""
         fav = self.store.user(uid).get("fav") or {}
         items = []
         for key, (cnt, last) in fav.items():
             f, _, t = key.partition("-")
-            if f in CITY and t in CITY and f != t:
+            if f in CITY and t in CITY and f != t and (tp is None or kind(f) == tp):
                 items.append((cnt, last, f, t))
         items.sort(key=lambda x: (x[0], x[1]), reverse=True)  # ko'p ishlatilgan, keyin yangi
         return [(f, t) for _, _, f, t in items[:n]]
@@ -1130,7 +1141,7 @@ class Bot:
         if prefix == "from":  # transport turi: poyezd (asosiy) yoki samolyot
             kb.append([btn(("✅ " if not air else "") + T(lg, "tp_rail"), "tp:rail", None if air else "primary"),
                        btn(("✅ " if air else "") + T(lg, "tp_air"), "tp:air", "primary" if air else None)])
-        favs = self.favs(uid) if prefix == "from" else []
+        favs = self.favs(uid, 2, "air" if air else "rail") if prefix == "from" else []
         if favs:  # tez-tez tanlanganlar eng tepada: bir bosishda ikkala shahar
             kb += [[btn(f"⭐ {route_name(f, t, lg)}", f"fav:{f}:{t}", "primary")] for f, t in favs]
             title += "\n<i>" + T(lg, "fav_hint") + "</i>"
@@ -1294,7 +1305,7 @@ class Bot:
         for t in d["trains"]:
             num = t["number"]
             on = num in d["sel"]
-            kb.append([btn(f"{'✅ ' if on else ''}{num} ({t.get('brand') or ''}) "
+            kb.append([btn(f"{'✅ ' if on else ''}{'✈️' if t.get('air') else '🚆'} {num} ({t.get('brand') or ''}) "
                            f"({t['departureDate'][-5:]} → {t['arrivalDate'][-5:]})", f"tr:{num}",
                            "primary" if on else None)])
         if d["trains"]:
@@ -1310,7 +1321,7 @@ class Bot:
         kb.append([btn(T(lg, "b_save") if d.get("edit") else T(lg, "b_start"), "go", "success")])
         kb.append([btn(T(lg, "b_back"), "back")])
         fs = filter_summary(d["fl"], [], lg, air)
-        text = (f"{'' if air else '🚆 '}<b>{route_name(d['f'], d['t'], lg)}</b> — {dates_label(d['dates'])}\n"
+        text = (f"<b>{route_name(d['f'], d['t'], lg)}</b> — {dates_label(d['dates'])}\n"
                 + (T(lg, "pair_note", d=dates_label(d["rdates"])) if d["rdates"] else "")
                 + "\n" + TA(lg, "pick_trains", air)
                 + (f"\n\n{fs}" if fs else ""))
@@ -1408,7 +1419,8 @@ class Bot:
             f"👥 Foydalanuvchilar: <b>{len(st.users)}</b> (bugun yangi: {day.get('nu', 0)}, "
             f"7 kunda faol: {active}, ruscha: {ru})",
             f"🔎 Faol kuzatuvlar: <b>{len(st.watches)}</b> ({len(owners)} kishida, "
-            f"✈️ {sum(1 for w in st.watches if is_air(w['f']))} ta)",
+            f"🚆 {sum(1 for w in st.watches if kind(w['f']) == 'rail')}, "
+            f"✈️ {sum(1 for w in st.watches if kind(w['f']) == 'air')})",
             f"🎉 Bilet xabarlari: bugun {day.get('nt', 0)}, jami {tot.get('nt', 0)}",
             f"⏳ \"Joy kam qoldi\": bugun {day.get('lw', 0)}, jami {tot.get('lw', 0)}",
             f"💬 Takliflar: bugun {day.get('fb', 0)}, jami {tot.get('fb', 0)}",
@@ -1750,7 +1762,7 @@ class Bot:
             d["f"] = data[5:]
             d["tp"] = "air" if is_air(d["f"]) else "rail"
             d["step"] = "to"
-            self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
+            self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
         elif data.startswith("to:"):
             d["t"] = data[3:]
             if d.get("q"):
@@ -1915,7 +1927,7 @@ class Bot:
                 self.show(uid, mid, self.city_menu(uid, TA(lg, "from_q", d.get("tp") == "air"), "from"))
             elif step == "dates":
                 d["step"] = "to"
-                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
+                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
             elif step == "trains":
                 d["step"] = "dates"
                 self.show(uid, mid, self.calendar_menu(uid))
@@ -1924,7 +1936,7 @@ class Bot:
                 self.show(uid, mid, self.trains_menu(uid))
             elif step == "qdate":
                 d["step"] = "to"
-                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
+                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
             elif step == "qres":
                 d["step"] = "qdate"
                 self.show(uid, mid, self.qcal_menu(uid))

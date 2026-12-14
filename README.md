@@ -67,7 +67,6 @@ kuzatuvlarini ochadi. Hammasi tugmalar orqali.
 - 🟩 **➕ Yangi kuzatuv** — asosiy vazifa
 - **🔍 Hozir qidirish** — kuzatuvsiz, shu zahoti qaysi poyezdlarda joy bor
 - 🟦 **🔎 kuzatuvlaringiz**
-- **⭐ sevimli yo'nalishlar** (kuzatilmayotganlari, 2 tagacha) — bir bosishda kalendar
 - **🔄 Hammasini tekshirish**, **⚙️ Boshqa** (taklif yozish, yordam, til, sevimlilarni tozalash;
   adminda Statistika va E'lon)
 
@@ -104,7 +103,9 @@ aytadi, qolgan holda "joy bor" deb yoziladi. Bir xil reys qidiruvi 2 daqiqada ko
 marta yuboriladi. Silk Avia reysga to'g'ridan-to'g'ri havola bermaydi — 🛒 tugmasi uning qidiruv
 sahifasini ochadi. Silk Avia ishlamay qolsa ham poyezd kuzatuvi davom etadi.
 
-**⭐ Sevimli yo'nalishlar** o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
+**⭐ Sevimli yo'nalishlar** shahar tanlash oynasining tepasida turadi: 🚆 Poyezd tanlanganda —
+2 tagacha poyezd yo'nalishi, ✈️ Samolyot tanlanganda — 2 tagacha reys yo'nalishi (asosiy menyuda
+ko'rinmaydi). Ular o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
 eng ko'p ishlatilgani birinchi.
 
 Xabarlar (chatdan o'chmaydi):
