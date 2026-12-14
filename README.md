@@ -3,6 +3,24 @@
 Bot eticket.uzrailpass.uz saytini har 10–20 soniyada tekshiradi. Siz tanlagan sanada
 yangi joy paydo bo'lsa yoki joylar ko'paysa, Telegram'ga xabar yuboradi.
 
+## Hozir qayerda ishlaydi
+Bot **Google Cloud**'dagi bepul e2-micro serverda (loyiha `bilet-bot-125190`, us-central1-a)
+systemd xizmati sifatida doimiy ishlaydi: server qayta yonsa ham o'zi ishga tushadi.
+Holat serverda `/var/lib/bilet-bot/state.json`, token `/etc/bilet-bot.env` (faqat root o'qiydi).
+
+Kodni yangilash (GitHub'ga push qilingandan keyin):
+```
+gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command bilet-update
+```
+Loglar:
+```
+gcloud compute ssh bilet-bot --project bilet-bot-125190 --zone us-central1-a --command "sudo journalctl -u bilet-bot -n 50 -o cat"
+```
+GitHub Actions'dagi `bilet-bot` workflow o'chirilgan (zaxira sifatida qoldi). Uni server bilan
+bir vaqtda **yoqmang** — xabarlar ikki marta keladi.
+
+Quyidagi 1–2 bo'limlar GitHub Actions'da ishlatish yo'riqnomasi (eski usul).
+
 ## 1. Telegram bot ochish
 1. Telegram'da **@BotFather** → `/newbot` → nom bering → **token**ni nusxalang.
 2. Shu yangi botingizga `/start` yozing (keyin ID kerak bo'ladi).
