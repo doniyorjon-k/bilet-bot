@@ -26,6 +26,7 @@ import html
 import json
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -47,7 +48,22 @@ CITIES = [
     ("Qo'qon", "2900880"), ("Marg'ilon", "2900920"),
     ("Pop", "2900693"), ("Namangan", "2900940"),
 ]
-CITY = {code: name for name, code in CITIES}
+# Silk Avia aeroportlari: (nom, IATA kodi). Kod harflardan iborat — shundan transport turi aniqlanadi.
+AIR_SITE = "https://pss.silk-avia.com"
+AIRPORTS = [
+    ("Toshkent", "TAS"), ("Samarqand", "SKD"), ("Buxoro", "BHK"), ("Termiz", "TMJ"),
+    ("Qarshi", "KSQ"), ("Navoiy", "NVI"), ("Andijon", "AZN"), ("Farg'ona", "FEG"),
+    ("Namangan", "NMA"), ("Qo'qon", "OQN"), ("Shahrisabz", "RBZ"), ("Sariosiyo", "IYO"),
+    ("Zomin", "OMN"),
+]
+CITY = {code: name for name, code in CITIES + AIRPORTS}
+AIR_TTL = 120        # bir xil reys qidiruvi 2 daqiqada ko'pi bilan bir marta
+AIR_MANY = 9         # sayt joy sonini aytmasa ("joy bor") — shu son deb olamiz
+AIR_PRICE_STEPS = [0, 400000, 600000, 800000, 1000000, 1500000]
+
+
+def is_air(code):
+    return bool(code) and str(code).isalpha()
 
 CLASS_NAMES = {
     "1С": "Biznes", "2Е": "Ekonom", "2В": "O'rindiqli", "2С": "O'rindiqli",
@@ -172,6 +188,122 @@ class Rail:
         return []
 
 
+class Air:
+    """Silk Avia (Hitit Crane) qidiruv sahifasi. Natija Rail.trains() bilan bir xil ko'rinishda:
+    har bir reys — "poyezd", har bir tarif (Oddiy, Oson...) — "vagon"."""
+
+    def __init__(self):
+        self.s = None
+        self.ids = ("", "", "")   # (forma manzili, _sid, _cid)
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.fail = {}            # xato bergan so'rov qayta yuborilmaydigan vaqt
+        self.calls = 0
+
+    def _session(self):
+        s = requests.Session()
+        s.headers.update({
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+            "Accept-Language": "uz,ru;q=0.8",
+        })
+        r = s.get(AIR_SITE + "/ibe/search?lang=uz", timeout=20)
+        r.raise_for_status()
+        act = re.search(r'id="availabilityForm"[^>]*action="([^"]+)"', r.text)
+        sid = re.search(r'name="_sid"[^>]*value="([^"]+)"', r.text)
+        cid = re.search(r'name="_cid"[^>]*value="([^"]+)"', r.text)
+        if not (act and sid and cid):
+            raise RuntimeError("Silk Avia: qidiruv formasi topilmadi")
+        self.s, self.ids = s, (html.unescape(act.group(1)), sid.group(1), cid.group(1))
+
+    def trains(self, dep, arv, day, max_age=6):
+        key = (dep, arv, str(day))
+        ttl = max(max_age, AIR_TTL)
+        hit = self.cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        if self.fail.get(key, 0) > time.time():
+            raise RuntimeError("Silk Avia hozir javob bermadi")
+        try:
+            res = self._flights(dep, arv, day)
+        except Exception:
+            self.fail[key] = time.time() + 60
+            raise
+        self.cache[key] = (time.time(), res)
+        if len(self.cache) > 300:
+            self.cache = {k: v for k, v in self.cache.items() if time.time() - v[0] < AIR_TTL}
+        return res
+
+    def _flights(self, dep, arv, day):
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
+        with self.lock:
+            for attempt in range(2):
+                if self.s is None or attempt:
+                    self._session()
+                act, sid, cid = self.ids
+                p = {"_sid": sid, "_cid": cid, "tripType": "ONE_WAY",
+                     "flightRequestList[0].depPort": dep, "flightRequestList[0].arrPort": arv,
+                     "flightRequestList[0].date": day.strftime("%d %b %Y")}
+                for i, (pt, q) in enumerate((("ADLT", 1), ("CHLD", 0), ("INFT", 0))):
+                    p[f"passengerQuantities[{i}].passengerType"] = pt
+                    p[f"passengerQuantities[{i}].quantity"] = q
+                self.calls += 1
+                try:
+                    r = self.s.get(AIR_SITE + act, params=p, timeout=30,
+                                   headers={"Referer": AIR_SITE + "/ibe/search?lang=uz"})
+                except requests.RequestException:
+                    if attempt:
+                        raise
+                    continue
+                if r.status_code == 429:
+                    raise RuntimeError("Silk Avia so'rovlarni vaqtincha chekladi (429)")
+                if r.ok and "availability-flight-table" in r.text:
+                    return parse_air(r.text)
+                # sessiya eskirgan bo'lsa, sayt qidiruv sahifasiga qaytaradi — yangisini ochamiz
+        raise RuntimeError("Silk Avia: natija sahifasi kelmadi")
+
+
+def _plain(x):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip()
+
+
+def _tash(ms):
+    """Saytdagi vaqt belgisi (UTC, ms) -> Toshkent vaqti 'YYYY-MM-DD HH:MM'."""
+    return (datetime.utcfromtimestamp(int(ms) / 1000) + timedelta(hours=5)).strftime("%Y-%m-%d %H:%M")
+
+
+def parse_air(page):
+    out = []
+    for b in page.split('<div class="js-journey"')[1:]:
+        dep, arv = re.search(r'data-dep-date="(\d+)"', b), re.search(r'data-arr-date="(\d+)"', b)
+        nos = []
+        for n in re.findall(r'<span class="flight-no">([^<]+)</span>', b):
+            n = n.strip()
+            if n not in nos:
+                nos.append(n)
+        if not (dep and arv and nos):
+            continue
+        names = [(_plain(a), _plain(c)) for a, c in re.findall(
+            r'class="pt-1 pl-0 fare-name">(.*?)</div>\s*<div class="float-right pr-0 fare-price">(.*?)</div>',
+            b, re.S)]
+        lasts = [_plain(x) for x in re.findall(r'branded-fare-last-seat-align">(.*?)</div>', b, re.S)]
+        cars = []
+        for i, (name, price) in enumerate(names):
+            digits = re.sub(r"\D", "", price)
+            if not digits:      # "Mavjud emas" — bu tarifda joy yo'q
+                continue
+            m = re.search(r"(\d+)\s*O.rindiq", lasts[i]) if len(lasts) == len(names) else None
+            n = int(m.group(1)) if m else AIR_MANY
+            cars.append({"type": name.title(), "freeSeats": n, "many": not m,
+                         "tariffs": [{"classServiceType": "", "freeSeats": n, "tariff": int(digits)}],
+                         "seatDetail": {}})
+        out.append({"number": " / ".join(nos), "brand": "Silk Avia",
+                    "departureDate": _tash(dep.group(1)), "arrivalDate": _tash(arv.group(1)),
+                    "cars": cars, "air": True})
+    return out
+
+
 def offers(trains, flt=None, only=None):
     """Poyezdlardan sotuvdagi joylar ro'yxati (filtrlar qo'llangan).
     Qaytaradi: {kalit: dict}"""
@@ -228,12 +360,16 @@ def offers(trains, flt=None, only=None):
                     "ctype": ctype, "cls": cls, "n": n, "price": price,
                     "lower": lower, "upper": upper,
                 }
+                if t.get("air"):
+                    out[key].update(air=True, many=bool(car.get("many")))
     return out
 
 
 def buy_link(o, lg="uz"):
     """Saytning o'z havolasi: poyezdni topib, vagon tanlash sahifasini ochadi."""
     from urllib.parse import quote
+    if is_air(o.get("f")):  # Silk Avia reysga to'g'ridan-to'g'ri havola bermaydi — qidiruv sahifasi
+        return f"{AIR_SITE}/ibe/search?lang={'ru' if lg == 'ru' else 'uz'}"
     y, m, d = o["d"].split("-")
     q = f"date={d}.{m}.{y}&f={o['f']}&t={o['t']}&number={quote(o['num'])}"
     return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/pages/controller?{q}"
@@ -243,7 +379,20 @@ def buy_home(lg="uz"):
     return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/home"
 
 
+def air_seats(o, lg="uz", short=False):
+    if o.get("many"):
+        return T(lg, "a_many_s" if short else "a_many")
+    return T(lg, "a_last_s" if short else "a_last", n=o["n"])
+
+
 def offer_text(o, lg="uz"):
+    if o.get("air"):
+        was = f" <s>{money(o['was'], lg)}</s>" if o.get("was") else ""
+        return (f"<b>✈️ {o['num']} ({o['brand']})</b>\n"
+                f"<i>{o['dep']} → {o['arv'][-5:]}</i>\n"
+                f"├── {T(lg, 'fare')}: {o['ctype']}\n"
+                f"├── <b>{air_seats(o, lg)}</b>\n"
+                f"└── {money(o['price'], lg)}{was}")
     cls = o["cls"]
     nice = CLASS_NAMES.get(cls)
     seats = T(lg, "seats", n=o["n"])
@@ -344,6 +493,9 @@ CITY_RU = {
     "2900790": "Ургенч", "2900970": "Нукус", "2900930": "Навои", "2900680": "Андижан",
     "2900750": "Карши", "2900720": "Джизак", "2900255": "Термез", "2900850": "Гулистан",
     "2900880": "Коканд", "2900920": "Маргилан", "2900693": "Пап", "2900940": "Наманган",
+    "TAS": "Ташкент", "SKD": "Самарканд", "BHK": "Бухара", "TMJ": "Термез", "KSQ": "Карши",
+    "NVI": "Навои", "AZN": "Андижан", "FEG": "Фергана", "NMA": "Наманган", "OQN": "Коканд",
+    "RBZ": "Шахрисабз", "IYO": "Сариасия", "OMN": "Заамин",
 }
 MONTHS_RU = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль",
              "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
@@ -359,9 +511,11 @@ SLOTS_RU = {"": "Не важно", "m": "Утро 05–12", "d": "День 12–
 
 TXT = {
     # asosiy menyu
-    "title": ("🚆 <b>Bilet kuzatuvchi</b>", "🚆 <b>Отслеживание билетов</b>"),
-    "intro": ("eticket.uzrailpass.uz saytida bo'sh joy paydo bo'lishi bilan xabar beraman.",
-              "Сообщу, как только на eticket.uzrailpass.uz появятся свободные места."),
+    "title": ("🎫 <b>Bilet kuzatuvchi</b>", "🎫 <b>Отслеживание билетов</b>"),
+    "intro": ("🚆 Poyezd (eticket.uzrailpass.uz) va ✈️ Silk Avia reyslarida bo'sh joy paydo bo'lishi "
+              "bilan xabar beraman.",
+              "Сообщу, как только появятся места на 🚆 поезда (eticket.uzrailpass.uz) "
+              "и ✈️ рейсы Silk Avia."),
     "n_watches": ("Kuzatuvlaringiz: <b>{n} ta</b>. Ochish uchun bosing.",
                   "Ваши отслеживания: <b>{n}</b>. Нажмите, чтобы открыть."),
     "no_watches": ("Hozircha kuzatuv yo'q. Kuzatuv boshlang — joy chiqishi bilan xabar beraman. "
@@ -393,6 +547,8 @@ TXT = {
              "<b>🔍 Hozir qidirish</b> — kuzatuvsiz, shu zahoti qaysi poyezdlarda joy borligini ko'rsatadi.\n"
              "<b>⭐ Sevimli yo'nalishlar</b> — tez-tez tanlaganlaringiz menyuda turadi, bir bosishda tanlanadi.\n"
              "<b>⏰</b> Kuzatuv sanalari o'tib ketsa, xabar beraman va yangi sanaga qo'yishni taklif qilaman.\n\n"
+             "<b>✈️ Samolyot</b> — shahar tanlashda ✈️ ni bosing: Silk Avia reyslari. Arzonroq tarif "
+             "ochilsa yoki narx tushsa xabar keladi; sayt har 2 daqiqada tekshiriladi.\n\n"
              "Bilet sotib olish va to'lov saytning o'zida qilinadi — bot faqat xabar beradi.",
              "❓ <b>Как работает бот</b>\n\n"
              "1. <b>➕ Новое отслеживание</b> — выберите откуда, куда и дату(ы).\n"
@@ -406,6 +562,8 @@ TXT = {
              "<b>🔍 Поиск сейчас</b> — без отслеживания, сразу покажет, в каких поездах есть места.\n"
              "<b>⭐ Избранные направления</b> — частые маршруты стоят в меню, выбираются одним нажатием.\n"
              "<b>⏰</b> Когда даты отслеживания пройдут, сообщу и предложу поставить на новую дату.\n\n"
+             "<b>✈️ Самолёт</b> — при выборе города нажмите ✈️: рейсы Silk Avia. Сообщу, если откроется "
+             "более дешёвый тариф или цена снизится; сайт проверяется каждые 2 минуты.\n\n"
              "Покупка и оплата билета — на самом сайте, бот только уведомляет."),
     # tezkor qidiruv
     "q_date": ("🔍 <b>{r}</b>\nQaysi sanaga qidiray?", "🔍 <b>{r}</b>\nНа какую дату искать?"),
@@ -543,12 +701,59 @@ TXT = {
     "fresh": ("🎉 <b>Yangi bilet ochildi!</b>", "🎉 <b>Появились билеты!</b>"),
     "low": ("⏳ <b>Joy kam qoldi!</b>", "⏳ <b>Мест осталось мало!</b>"),
     "route": ("<b>Yo'nalish:</b> {r}", "<b>Направление:</b> {r}"),
+    # samolyot
+    "tp_rail": ("🚆 Poyezd", "🚆 Поезд"),
+    "tp_air": ("✈️ Samolyot", "✈️ Самолёт"),
+    "air_note": ("✈️ Silk Avia reyslari (silk-avia.com)", "✈️ Рейсы Silk Avia (silk-avia.com)"),
+    "fare": ("Tarif", "Тариф"),
+    "a_many": ("Joy bor", "Места есть"),
+    "a_many_s": ("joy bor", "места есть"),
+    "a_last": ("Oxirgi {n} ta joy", "Последние места: {n}"),
+    "a_last_s": ("oxirgi {n} joy", "последние {n}"),
+    "drop": ("📉 <b>Narx tushdi!</b>", "📉 <b>Цена снизилась!</b>"),
+    "buy_air": ("🛒 Silk Avia saytida band qilish", "🛒 Забронировать на сайте Silk Avia"),
+}
+
+# samolyot uchun boshqacha matnlar (qolganlari umumiy)
+TXT_AIR = {
+    "from_q": ("🛫 <b>Qayerdan?</b>", "🛫 <b>Откуда?</b>"),
+    "searching": ("⏳ Reyslar qidirilmoqda...", "⏳ Ищу рейсы..."),
+    "pick_trains": ("Reyslarni tanlang. Hech biri tanlanmasa, hammasi kuzatiladi.",
+                    "Выберите рейсы. Если ничего не выбрать — отслеживаются все."),
+    "no_trains": ("<i>Bu sanalarda reys topilmadi, lekin kuzatuvni boshlash mumkin.</i>",
+                  "<i>На эти даты рейсы не найдены, но отслеживание можно начать.</i>"),
+    "b_filters": ("⚙️ Filtrlar (vaqt, narx...)", "⚙️ Фильтры (время, цена...)"),
+    "fs_trains": ("Reyslar: {s}", "Рейсы: {s}"),
+    "q_notrains": ("Bu sanada reys topilmadi.", "На эту дату рейсы не найдены."),
+    "q_none": ("😔 Bu sanada sotuvda chipta yo'q.", "😔 На эту дату билетов в продаже нет."),
+    "q_more": ("… yana {n} ta reys", "… ещё рейсов: {n}"),
+    "q_hint_some": ("👇 🛒 tugmasi Silk Avia saytini ochadi — u yerda yo'nalish va sanani tanlang. "
+                    "Arzonroq tarif kutsangiz, kuzatuv qo'ying.",
+                    "👇 Кнопка 🛒 откроет сайт Silk Avia — выберите там направление и дату. "
+                    "Ждёте тариф дешевле — поставьте отслеживание."),
+    "q_hint_none": ("👇 Kuzatuvni boshlasangiz, chipta chiqishi bilan xabar beraman.",
+                    "👇 Начните отслеживание — сообщу, как только появятся билеты."),
+    "no_seats": ("Sotuvda chipta yo'q. Paydo bo'lishi bilan xabar beraman.",
+                 "Билетов в продаже нет. Сообщу, как только появятся."),
+    "fresh": ("🎉 <b>Yangi chipta / tarif ochildi!</b>", "🎉 <b>Появились билеты / новый тариф!</b>"),
+    "flt_help": ("Bildirishnoma faqat tanlangan shartlarga mos chiptalar haqida keladi.\n"
+                 "Jo'nash vaqti va narxni bosib, variantlarni almashtiring.",
+                 "Уведомления придут только о билетах, подходящих под условия.\n"
+                 "Нажимайте на время и цену, чтобы переключать варианты."),
 }
 
 
 def T(lg, key, **kw):
     s = TXT[key][1 if lg == "ru" else 0]
     return s.format(**kw) if kw else s
+
+
+def TA(lg, key, air, **kw):
+    """Samolyot uchun alohida matn bo'lsa — o'sha, bo'lmasa umumiy."""
+    if air and key in TXT_AIR:
+        s = TXT_AIR[key][1 if lg == "ru" else 0]
+        return s.format(**kw) if kw else s
+    return T(lg, key, **kw)
 
 
 def city(code, lg="uz"):
@@ -706,7 +911,7 @@ class Store:
 
 
 def route_name(f, t, lg="uz"):
-    return f"{city(f, lg)} → {city(t, lg)}"
+    return f"{'✈️ ' if is_air(f) else ''}{city(f, lg)} → {city(t, lg)}"
 
 
 def dates_label(ds):
@@ -736,10 +941,10 @@ def slot_name(code, lg="uz"):
     return next((x[1] for x in TIME_SLOTS if x[0] == code), TIME_SLOTS[0][1])
 
 
-def filter_summary(fl, trains, lg="uz"):
+def filter_summary(fl, trains, lg="uz", air=False):
     parts = []
     if trains:
-        parts.append(T(lg, "fs_trains", s=", ".join(trains)))
+        parts.append(TA(lg, "fs_trains", air, s=", ".join(trains)))
     if fl.get("ct"):
         parts.append(T(lg, "fs_car", s=", ".join(nm(x, lg) for x in fl["ct"])))
     if fl.get("tm"):
@@ -756,11 +961,15 @@ def filter_summary(fl, trains, lg="uz"):
 
 
 def short_cls(o, lg="uz"):
+    if o.get("air"):
+        return o["ctype"]
     nice = CLASS_NAMES.get(o["cls"])
     return nm(nice, lg) if nice else o["cls"]
 
 
 def buy_buttons(offs, limit=4, lg="uz"):
+    if offs and offs[0].get("air"):  # Silk Avia: bitta havola — sayt qidiruv sahifasi
+        return [[url_btn(T(lg, "buy_air"), buy_link(offs[0], lg), "success")]]
     kb = []
     for o in offs[:limit]:
         dd = date.fromisoformat(o["d"]).strftime("%d.%m")
@@ -771,8 +980,9 @@ def buy_buttons(offs, limit=4, lg="uz"):
 
 # ================================================================ bot
 class Bot:
-    def __init__(self, tg, rail, store, admin):
+    def __init__(self, tg, rail, store, admin, air=None):
         self.tg, self.rail, self.store, self.admin = tg, rail, store, admin
+        self.air = air or Air()
         self.drafts = {}       # foydalanuvchi -> kuzatuv yaratish/tahrirlash jarayoni
         self.modes = {}        # foydalanuvchi -> matn kutilyapti (taklif, e'lon, javob)
         self.backoff = 0
@@ -786,6 +996,10 @@ class Bot:
 
     def lg(self, uid):
         return self.store.user(uid).get("lg") or "uz"
+
+    def src(self, code):
+        """Shahar kodiga qarab manba: aeroport (TAS) — Silk Avia, aks holda temir yo'l."""
+        return self.air if is_air(code) else self.rail
 
     # ------------------------------------------------ toza chat
     def send_ui(self, uid, text, kb=None, silent=False):
@@ -898,12 +1112,19 @@ class Bot:
 
     def city_menu(self, uid, title, prefix, exclude=None):
         lg = self.lg(uid)
+        d = self.drafts.get(uid) or {}
+        air = is_air(exclude) if prefix == "to" else d.get("tp") == "air"
         kb = []
+        if prefix == "from":  # transport turi: poyezd (asosiy) yoki samolyot
+            kb.append([btn(("✅ " if not air else "") + T(lg, "tp_rail"), "tp:rail", None if air else "primary"),
+                       btn(("✅ " if air else "") + T(lg, "tp_air"), "tp:air", "primary" if air else None)])
         favs = self.favs(uid) if prefix == "from" else []
         if favs:  # tez-tez tanlanganlar eng tepada: bir bosishda ikkala shahar
             kb += [[btn(f"⭐ {route_name(f, t, lg)}", f"fav:{f}:{t}", "primary")] for f, t in favs]
             title += "\n<i>" + T(lg, "fav_hint") + "</i>"
-        cities = [c for _, c in CITIES if c != exclude]
+        if air:
+            title += "\n" + T(lg, "air_note")
+        cities = [c for _, c in (AIRPORTS if air else CITIES) if c != exclude]
         kb += [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 2]]
                for i in range(0, len(cities), 2)]
         kb.append([btn(T(lg, "b_back"), "back")])
@@ -948,9 +1169,10 @@ class Bot:
                btn(T(lg, "b_q_cal"), "q_cal"),
                btn(f"{nxt.strftime('%d.%m')} ▶️", f"qd:{nxt.isoformat()}")]
         trains = None
-        if not self.backoff:  # sayt bloklagan paytda qo'shimcha so'rov yubormaymiz
+        air = is_air(d["f"])
+        if air or not self.backoff:  # temir yo'l sayti bloklagan paytda unga qo'shimcha so'rov yubormaymiz
             try:
-                trains = self.rail.trains(d["f"], d["t"], ds, max_age=30)
+                trains = self.src(d["f"]).trains(d["f"], d["t"], ds, max_age=30)
             except Exception as e:
                 log("tezkor qidiruv xato:", repr(e)[:120])
         if trains is None:
@@ -970,11 +1192,12 @@ class Bot:
                 continue
             dep, arv = t.get("departureDate") or "", t.get("arrivalDate") or ""
             plus = " (+1)" if dep[:10] and arv[:10] and dep[:10] != arv[:10] else ""
-            lines = [f"🚆 <b>{html.escape(num, quote=False)}</b> {html.escape(t.get('brand') or '', quote=False)} · "
-                     f"{dep[-5:]} → {arv[-5:]}{plus}"]
+            lines = [f"{'✈️' if air else '🚆'} <b>{html.escape(num, quote=False)}</b> "
+                     f"{html.escape(t.get('brand') or '', quote=False)} · {dep[-5:]} → {arv[-5:]}{plus}"]
             for o in sorted(offs, key=lambda o: o["price"] or 0):
+                seats = air_seats(o, lg, short=True) if air else T(lg, 'q_seats', n=o['n'])
                 lines.append(f"   • {html.escape(car_label(o, lg), quote=False)}: "
-                             f"<b>{T(lg, 'q_seats', n=o['n'])}</b> · {money(o['price'], lg)}")
+                             f"<b>{seats}</b> · {money(o['price'], lg)}")
             blocks.append("\n".join(lines))
             shown.append((num, dep[-5:]))
         body, used, cut = [], len(head) + 400, 0
@@ -986,19 +1209,23 @@ class Bot:
             used += len(b) + 2
         text = head + "\n\n"
         if not trains:
-            text += T(lg, "q_notrains")
+            text += TA(lg, "q_notrains", air)
         elif not blocks:
-            text += T(lg, "q_none")
+            text += TA(lg, "q_none", air)
         else:
             text += "\n\n".join(body)
             if cut:
-                text += "\n\n" + T(lg, "q_more", n=cut)
+                text += "\n\n" + TA(lg, "q_more", air, n=cut)
         if full and blocks:
             text += "\n\n<i>" + T(lg, "q_full", s=", ".join(full[:8]) + (" …" if len(full) > 8 else "")) + "</i>"
-        text += "\n\n" + T(lg, "q_hint_some" if blocks else "q_hint_none")
+        text += "\n\n" + TA(lg, "q_hint_some" if blocks else "q_hint_none", air)
         text += "\n" + T(lg, "q_time", t=now_str())
-        kb = [[url_btn(T(lg, "buy_tr", num=num, t=tm), buy_link({"d": ds, "f": d["f"], "t": d["t"], "num": num}, lg),
-                       "success")] for num, tm in shown[:3]]
+        if air:
+            kb = [[url_btn(T(lg, "buy_air"), buy_link({"f": d["f"]}, lg), "success")]] if shown else []
+        else:
+            kb = [[url_btn(T(lg, "buy_tr", num=num, t=tm),
+                           buy_link({"d": ds, "f": d["f"], "t": d["t"], "num": num}, lg), "success")]
+                  for num, tm in shown[:3]]
         kb.append([btn(T(lg, "b_q_watch"), "q_watch", "primary" if blocks else "success")])
         kb.append(nav)
         kb.append([btn(T(lg, "b_reverse"), "q_rev"), btn(T(lg, "b_menu"), "menu")])
@@ -1061,7 +1288,8 @@ class Bot:
         if d["trains"]:
             kb.append([btn(T(lg, "b_all") if len(d["sel"]) < len(d["trains"]) else T(lg, "b_none"),
                            "tr_all")])
-        kb.append([btn(T(lg, "b_filters"), "flt")])
+        air = is_air(d["f"])
+        kb.append([btn(TA(lg, "b_filters", air), "flt")])
         if d["rdates"]:
             kb.append([btn(T(lg, "b_ret_edit", d=dates_label(d["rdates"])), "ret"),
                        btn("❌", "ret_del", "danger")])
@@ -1069,13 +1297,13 @@ class Bot:
             kb.append([btn(T(lg, "b_ret"), "ret")])
         kb.append([btn(T(lg, "b_save") if d.get("edit") else T(lg, "b_start"), "go", "success")])
         kb.append([btn(T(lg, "b_back"), "back")])
-        fs = filter_summary(d["fl"], [], lg)
-        text = (f"🚆 <b>{route_name(d['f'], d['t'], lg)}</b> — {dates_label(d['dates'])}\n"
+        fs = filter_summary(d["fl"], [], lg, air)
+        text = (f"{'' if air else '🚆 '}<b>{route_name(d['f'], d['t'], lg)}</b> — {dates_label(d['dates'])}\n"
                 + (T(lg, "pair_note", d=dates_label(d["rdates"])) if d["rdates"] else "")
-                + "\n" + T(lg, "pick_trains")
+                + "\n" + TA(lg, "pick_trains", air)
                 + (f"\n\n{fs}" if fs else ""))
         if not d["trains"]:
-            text += "\n\n" + T(lg, "no_trains")
+            text += "\n\n" + TA(lg, "no_trains", air)
         return text, kb
 
     def filter_menu(self, uid):
@@ -1085,20 +1313,24 @@ class Bot:
         types = [btn(("✅ " if n in ct else "") + nm(n, lg), f"fc:{n}", "primary" if n in ct else None)
                  for n, _ in CAR_TYPES]
         lowmsg = not fl.get("nolw")
-        kb = [types[0:3], types[3:5],
-              [btn(T(lg, "b_time", s=slot_name(fl.get("tm"), lg)), "fl_tm", "primary" if fl.get("tm") else None)],
-              [btn(("✅ " if fl.get("low") else "") + T(lg, "b_low"), "fl_low", "primary" if fl.get("low") else None)],
-              [btn(T(lg, "b_maxp", s=money(fl["mx"], lg) if fl.get("mx") else T(lg, "nolimit")), "fl_mx",
+        air = is_air(self.drafts[uid].get("f"))
+        kb = [] if air else [types[0:3], types[3:5]]
+        kb += [[btn(T(lg, "b_time", s=slot_name(fl.get("tm"), lg)), "fl_tm", "primary" if fl.get("tm") else None)]]
+        if not air:
+            kb += [[btn(("✅ " if fl.get("low") else "") + T(lg, "b_low"), "fl_low",
+                        "primary" if fl.get("low") else None)]]
+        kb += [[btn(T(lg, "b_maxp", s=money(fl["mx"], lg) if fl.get("mx") else T(lg, "nolimit")), "fl_mx",
                    "primary" if fl.get("mx") else None)],
               [btn(T(lg, "b_minn", n=fl.get("mn") or 1), "fl_mn", "primary" if (fl.get("mn") or 1) > 1 else None)],
               [btn(("✅ " if lowmsg else "❌ ") + T(lg, "b_lowmsg", n=LOW_N), "fl_lw")],
               [btn(T(lg, "b_freset"), "fl_reset", "danger"), btn(T(lg, "b_done"), "flt_back", "success")]]
-        return "⚙️ " + T(lg, "flt_help"), kb
+        return "⚙️ " + TA(lg, "flt_help", air), kb
 
     def card(self, w, cur=None, err=None, head=""):
         lg = self.lg(w["u"])
         text = head + f"<b>{T(lg, 'watch')}: {watch_title(w, lg)}</b>\n"
-        fs = filter_summary(w.get("fl") or {}, w.get("tr") or [], lg)
+        air = is_air(w["f"])
+        fs = filter_summary(w.get("fl") or {}, w.get("tr") or [], lg, air)
         if fs:
             text += fs + "\n"
         if w.get("rd"):
@@ -1110,8 +1342,11 @@ class Bot:
         elif cur is not None:
             fw = [o for o in cur.values() if o["leg"] == "F"]
             rw = [o for o in cur.values() if o["leg"] == "R"]
+            if air:  # samolyotda eng arzoni birinchi
+                fw.sort(key=lambda o: o["price"] or 0)
+                rw.sort(key=lambda o: o["price"] or 0)
             if not cur:
-                text += T(lg, "no_seats")
+                text += TA(lg, "no_seats", air)
             else:
                 parts = []
                 for title, legs in ((T(lg, "go"), fw), (T(lg, "back_leg"), rw)):
@@ -1125,7 +1360,8 @@ class Bot:
                 if fw and (rw or not w.get("rd")):
                     offs = fw[:1] + rw[:1] if w.get("rd") else fw[:2]
         text += "\n\n<i>" + T(lg, "updated", t=now_str()) + "</i>"
-        kb = buy_buttons(offs, 2, lg) or [[url_btn(T(lg, "b_site"), buy_home(lg))]]
+        kb = buy_buttons(offs, 2, lg) or [[url_btn(T(lg, "b_site"),
+                                                   buy_link({"f": w["f"]}, lg) if air else buy_home(lg))]]
         kb += [[btn(T(lg, "b_refresh"), f"ref:{w['i']}", "primary"), btn(T(lg, "b_edit"), f"edit:{w['i']}")],
                [btn(T(lg, "b_reverse"), f"rev:{w['i']}")],
                [btn(T(lg, "b_stop"), f"stop:{w['i']}", "danger"), btn(T(lg, "b_menu"), "menu")]]
@@ -1159,7 +1395,8 @@ class Bot:
             "",
             f"👥 Foydalanuvchilar: <b>{len(st.users)}</b> (bugun yangi: {day.get('nu', 0)}, "
             f"7 kunda faol: {active}, ruscha: {ru})",
-            f"🔎 Faol kuzatuvlar: <b>{len(st.watches)}</b> ({len(owners)} kishida)",
+            f"🔎 Faol kuzatuvlar: <b>{len(st.watches)}</b> ({len(owners)} kishida, "
+            f"✈️ {sum(1 for w in st.watches if is_air(w['f']))} ta)",
             f"🎉 Bilet xabarlari: bugun {day.get('nt', 0)}, jami {tot.get('nt', 0)}",
             f"⏳ \"Joy kam qoldi\": bugun {day.get('lw', 0)}, jami {tot.get('lw', 0)}",
             f"💬 Takliflar: bugun {day.get('fb', 0)}, jami {tot.get('fb', 0)}",
@@ -1260,14 +1497,15 @@ class Bot:
         td = today()
         self.modes.pop(uid, None)
         self.drafts[uid] = {"f": f, "t": t, "dates": [], "rdates": [], "ym": (td.year, td.month),
-                            "trains": [], "sel": [], "fl": {}, "step": "from", "anchor": None}
+                            "trains": [], "sel": [], "fl": {}, "step": "from", "anchor": None,
+                            "tp": "air" if is_air(f) else "rail"}
         return self.drafts[uid]
 
     def load_trains(self, d):
         seen = {}
         for ds in sorted(d["dates"]):
             try:
-                for t in self.rail.trains(d["f"], d["t"], ds, max_age=60):
+                for t in self.src(d["f"]).trains(d["f"], d["t"], ds, max_age=60):
                     seen.setdefault(t["number"], t)
             except Exception as e:
                 log("poyezdlarni olishda xato:", e)
@@ -1288,12 +1526,14 @@ class Bot:
 
     def refresh_watch(self, w):
         try:
-            return self.watch_offers(w, lambda f, t, d: self.rail.trains(f, t, d)), None
+            return self.watch_offers(w, lambda f, t, d: self.src(f).trains(f, t, d)), None
         except Exception as e:
             return None, str(e)
 
     def save_watch(self, w, cur):
         w["s"] = {k: o["n"] for k, o in cur.items()} if cur is not None else {}
+        if is_air(w["f"]):
+            w["px"] = {k: o["price"] for k, o in cur.items()} if cur is not None else {}
         w["b"] = 0 if cur is not None else 1
         w["lw"] = []
 
@@ -1490,8 +1730,13 @@ class Bot:
             return
         mid = here
 
-        if data.startswith("from:"):
+        if data.startswith("tp:"):
+            d["tp"] = "air" if data == "tp:air" else "rail"
+            d["step"] = "from"
+            self.show(uid, mid, self.city_menu(uid, TA(lg, "from_q", d["tp"] == "air"), "from"))
+        elif data.startswith("from:"):
             d["f"] = data[5:]
+            d["tp"] = "air" if is_air(d["f"]) else "rail"
             d["step"] = "to"
             self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
         elif data.startswith("to:"):
@@ -1509,7 +1754,7 @@ class Bot:
             if not d.get("qfav"):
                 self.bump_fav(uid, d["f"], d["t"])
                 d["qfav"] = 1
-            mid = self.show(uid, mid, (T(lg, "searching"), []))
+            mid = self.show(uid, mid, (TA(lg, "searching", is_air(d["f"])), []))
             self.show(uid, mid, self.quick_screen(uid))
         elif data == "q_cal" and d.get("q"):
             base = date.fromisoformat(d.get("qd") or today().isoformat())
@@ -1530,7 +1775,7 @@ class Bot:
             if d.get("qtrains") is not None:
                 d["trains"] = d["qtrains"]
             else:
-                mid = self.show(uid, mid, (T(lg, "searching"), []))
+                mid = self.show(uid, mid, (TA(lg, "searching", is_air(d["f"])), []))
                 self.load_trains(d)
             self.show(uid, mid, self.trains_menu(uid))
         elif data.startswith("cal:"):
@@ -1578,7 +1823,7 @@ class Bot:
         elif data == "dates_ok":
             d["step"] = "trains"
             d["anchor"], d["rng"] = None, False
-            mid = self.show(uid, mid, (T(lg, "searching"), []))
+            mid = self.show(uid, mid, (TA(lg, "searching", is_air(d["f"])), []))
             self.load_trains(d)
             nums = {t["number"] for t in d["trains"]}
             d["sel"] = [x for x in d["sel"] if x in nums] if nums else d["sel"]
@@ -1624,9 +1869,10 @@ class Bot:
             d["fl"]["nolw"] = 0 if d["fl"].get("nolw") else 1
             self.show(uid, mid, self.filter_menu(uid))
         elif data == "fl_mx":
+            steps = AIR_PRICE_STEPS if is_air(d.get("f")) else PRICE_STEPS
             cur = d["fl"].get("mx") or 0
-            i = PRICE_STEPS.index(cur) if cur in PRICE_STEPS else 0
-            d["fl"]["mx"] = PRICE_STEPS[(i + 1) % len(PRICE_STEPS)]
+            i = steps.index(cur) if cur in steps else 0
+            d["fl"]["mx"] = steps[(i + 1) % len(steps)]
             self.show(uid, mid, self.filter_menu(uid))
         elif data == "fl_mn":
             cur = d["fl"].get("mn") or 1
@@ -1654,7 +1900,7 @@ class Bot:
                     self.show(uid, mid, self.main_menu(uid))
             elif step == "to":
                 d["step"] = "from"
-                self.show(uid, mid, self.city_menu(uid, T(lg, "from_q"), "from"))
+                self.show(uid, mid, self.city_menu(uid, TA(lg, "from_q", d.get("tp") == "air"), "from"))
             elif step == "dates":
                 d["step"] = "to"
                 self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=city(d["f"], lg)), "to", exclude=d["f"]))
@@ -1769,17 +2015,22 @@ class Bot:
                         queries.append((f, t, dd))
         t0 = time.time()
         results = {}
+        sent = 0
         for q in queries:
+            src = self.src(q[0])
+            before = getattr(src, "calls", None)
             try:
-                results[q] = self.rail.trains(*q)
+                results[q] = src.trains(*q)
             except Blocked:
                 raise
             except Exception as e:
                 log("so'rov xato:", q, e)
                 results[q] = None
-            time.sleep(random.uniform(0.4, 1.2))
-        self.last_cycle = (len(queries), time.time() - t0)
-        st.bump("rq", len(queries))
+            if before is None or src.calls != before:  # keshdan olinmagan bo'lsa — biroz kutamiz
+                sent += 1
+                time.sleep(random.uniform(0.4, 1.2))
+        self.last_cycle = (sent, time.time() - t0)
+        st.bump("rq", sent)
 
         def fetch(f, t, dd):
             r = results.get((f, t, dd))
@@ -1805,11 +2056,25 @@ class Bot:
         uid = w["u"]
         old = w.get("s") or {}
         new_state = {k: o["n"] for k, o in cur.items()}
-        fresh = [o for k, o in cur.items() if o["n"] > old.get(k, 0)]
+        air = is_air(w["f"])
+        drops, px_moved = [], False
+        if air:
+            # samolyotda "oxirgi N joy" tez-tez o'zgaradi — faqat yangi tarif ochilsa yoki narx tushsa
+            fresh = [o for k, o in cur.items() if k not in old]
+            px = w.get("px") or {}
+            for k, o in cur.items():
+                if k in old and px.get(k) and o["price"] and o["price"] < px[k]:
+                    drops.append(dict(o, was=px[k]))
+            new_px = {k: o["price"] for k, o in cur.items()}
+            if new_px != px:
+                w["px"] = new_px
+                px_moved = True
+        else:
+            fresh = [o for k, o in cur.items() if o["n"] > old.get(k, 0)]
         base = w.get("b")
         changed = False
         if base:
-            fresh = []
+            fresh, drops = [], []
             w["b"] = 0
             changed = True
         paired = bool(w.get("rd"))
@@ -1832,7 +2097,7 @@ class Bot:
         if (w.get("fl") or {}).get("nolw") or not ready:
             lows = []
 
-        if new_state != old:
+        if new_state != old or px_moved:
             w["s"] = new_state
             changed = True
             if w.get("m"):
@@ -1844,7 +2109,16 @@ class Bot:
         lg = self.lg(uid)
         stop_kb = [[btn(T(lg, "b_stop_long"), f"stop:{w['i']}", "danger")]]
         route = T(lg, "route", r=route_name(w['f'], w['t'], lg))
-        if fresh and ready:
+        if air and ready and drops and not fresh:
+            log("NARX TUSHDI:", uid, watch_title(w))
+            drops.sort(key=lambda o: o["price"])
+            text = (T(lg, "drop") + "\n\n" + route + "\n\n"
+                    + "\n\n".join(offer_text(o, lg) for o in drops[:6]))
+            if self.send_note(uid, text, buy_buttons(drops, 1, lg) + stop_kb):
+                self.store.bump("nt")
+                self.store.user(uid)["nt"] = self.store.user(uid).get("nt", 0) + 1
+            changed = True
+        elif fresh and ready:
             log("YANGI JOY:", uid, watch_title(w))
             if paired:
                 ff = [o for o in fresh if o["leg"] == "F"] + [o for o in fw if o not in fresh]
@@ -1854,7 +2128,9 @@ class Bot:
                         + "\n\n" + T(lg, "back_leg") + "\n" + "\n\n".join(offer_text(o, lg) for o in rr[:3]))
                 kb = buy_buttons(ff, 2, lg) + buy_buttons(rr, 2, lg)
             else:
-                text = (T(lg, "fresh") + "\n\n" + route + "\n\n"
+                if air:
+                    fresh.sort(key=lambda o: o["price"] or 0)
+                text = (TA(lg, "fresh", air) + "\n\n" + route + "\n\n"
                         + "\n\n".join(offer_text(o, lg) for o in fresh[:6]))
                 kb = buy_buttons(fresh, 4, lg)
             if self.send_note(uid, text, kb + stop_kb):
@@ -2117,9 +2393,14 @@ if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[1] == "--test":
         # Telegram'siz sinov: python bot.py --test 25.12.2026 Toshkent Qarshi
         dd = datetime.strptime(sys.argv[2], "%d.%m.%Y").date()
+        # samolyot: python bot.py --test 18.12.2026 TAS TMJ
         code = {n.lower(): c for n, c in CITIES}
-        tr = Rail().trains(code[sys.argv[3].lower()], code[sys.argv[4].lower()], dd)
-        print(f"{sys.argv[3]} → {sys.argv[4]}, {dd}: {len(tr)} ta poyezd")
+        a, b = sys.argv[3], sys.argv[4]
+        if is_air(a) and a.isupper():
+            tr = Air().trains(a, b, dd)
+        else:
+            tr = Rail().trains(code[a.lower()], code[b.lower()], dd)
+        print(f"{a} → {b}, {dd}: {len(tr)} ta reys/poyezd")
         for o in offers(tr).values():
             print(offer_text(o).replace("<b>", "").replace("</b>", "")
                   .replace("<i>", "").replace("</i>", ""), "\n")

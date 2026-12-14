@@ -90,6 +90,20 @@ Kartada: 🛒 band qilish (joy bo'lsa), 🔄 yangilash, ✏️ o'zgartirish, �
 vagon turlari, joylar soni va narxlar. ◀️ ▶️ bilan qo'shni kunlar, 🔁 teskari yo'nalish,
 🛒 band qilish, **👁 Shu sanani kuzatish** — natijadan to'g'ridan-to'g'ri kuzatuvga.
 
+**✈️ Samolyot (Silk Avia):** shahar tanlashda yuqoridagi **🚆 Poyezd / ✈️ Samolyot**
+tugmasidan ✈️ ni tanlang (poyezd — asosiy, oldindan tanlangan). Silk Avia aeroportlari:
+Toshkent, Samarqand, Buxoro, Termiz, Qarshi, Navoiy, Andijon, Farg'ona, Namangan, Qo'qon,
+Shahrisabz, Sariosiyo, Zomin. Kuzatuv, filtrlar (jo'nash vaqti, maks. narx), qaytish, tezkor
+qidiruv va sevimlilar poyezddagidek ishlaydi. Xabarlar:
+- 🎉 **yangi chipta / tarif ochildi** (masalan arzonroq "Oddiy" tarif)
+- 📉 **narx tushdi** (eski narx chizib ko'rsatiladi)
+- ⏳ **joy kam qoldi** (sayt "Oxirgi N o'rindiq" deganda)
+
+Har bir tarif — alohida variant (Oddiy, Oson, Omad, ... Plus). Sayt joy sonini faqat oz qolganda
+aytadi, qolgan holda "joy bor" deb yoziladi. Bir xil reys qidiruvi 2 daqiqada ko'pi bilan bir
+marta yuboriladi. Silk Avia reysga to'g'ridan-to'g'ri havola bermaydi — 🛒 tugmasi uning qidiruv
+sahifasini ochadi. Silk Avia ishlamay qolsa ham poyezd kuzatuvi davom etadi.
+
 **⭐ Sevimli yo'nalishlar** o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
 eng ko'p ishlatilgani birinchi.
 
