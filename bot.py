@@ -35,6 +35,9 @@ import re
 import sys
 import urllib.parse
 import threading
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import time
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from datetime import date, datetime, timedelta
@@ -152,6 +155,12 @@ TIME_SLOTS = [("", "Farqi yo'q", 0, 24), ("m", "Ertalab 05–12", 5, 12),
 TG_TOKEN = "".join(os.environ.get("TG_TOKEN", "").split())
 TG_CHAT_ID = "".join(os.environ.get("TG_CHAT_ID", "").split())
 OLD_TG_TOKEN = "".join(os.environ.get("OLD_TG_TOKEN", "").split())
+# 📊 Admin mini app: bot faqat 127.0.0.1 da tinglaydi, tashqaridan HTTPS (Caddy) orqali.
+# WEBAPP_URL — to'liq ommaviy manzil (https://.../<maxfiy yo'l>/), WEBAPP_PATH — o'sha maxfiy yo'l.
+WEBAPP_URL = os.environ.get("WEBAPP_URL", "").strip()
+WEBAPP_PATH = os.environ.get("WEBAPP_PATH", "").strip().strip("/")
+WEBAPP_PORT = int(os.environ.get("WEBAPP_PORT", "8090"))
+WEBAPP_TTL = 6 * 3600  # Telegram imzosi (initData) shuncha soniyadan eski bo'lsa — rad
 CHECK_INTERVALS = [max(5, int(x)) for x in
                    os.environ.get("CHECK_INTERVAL", "10,15,20").split(",") if x.strip()]
 MAX_RUNTIME = int(os.environ.get("MAX_RUNTIME", "0"))
@@ -1842,6 +1851,8 @@ class Bot:
             kb.append([btn(T(lg, "b_fav_clear"), "fav_clr")])
         if uid == self.admin:  # admin bo'limi faqat o'zbekcha
             kb.append([btn("📊 Statistika", "stats"), btn("📣 E'lon yuborish", "bc")])
+            if WEBAPP_URL.startswith("https://"):
+                kb.append([{"text": "📈 Batafsil statistika (mini app)", "web_app": {"url": WEBAPP_URL}}])
         kb.append([btn(T(lg, "b_back"), "menu")])
         return T(lg, "more_title"), kb
 
@@ -3212,6 +3223,244 @@ class Billing:
             stop.wait(wait)
 
 
+# ================================================================ 📊 admin mini app
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webapp")
+WEB_FILES = {"": ("admin.html", "text/html; charset=utf-8"),
+             "admin.js": ("admin.js", "application/javascript; charset=utf-8"),
+             "admin.css": ("admin.css", "text/css; charset=utf-8")}
+WEB_CSP = ("default-src 'none'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; "
+           "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+           "frame-ancestors https://web.telegram.org https://*.telegram.org")
+
+
+def check_init_data(init_data, token, admin, ttl=WEBAPP_TTL, now=None):
+    """Telegram Mini App imzosini tekshiradi (core.telegram.org/bots/webapps#validating-data).
+    Faqat imzo to'g'ri, yangi va foydalanuvchi admin bo'lsa — True."""
+    if not init_data or not token or len(init_data) > 4096:
+        return False
+    try:
+        pairs = urllib.parse.parse_qsl(init_data, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        return False
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        return False  # takroriy kalitlar — rad
+    got = data.pop("hash", "")
+    check = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    want = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want, got):
+        return False
+    try:
+        age = (now or time.time()) - int(data.get("auth_date", "0"))
+        uid = int(json.loads(data.get("user", "{}")).get("id", 0))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return 0 <= age + 60 and age <= ttl and uid == admin
+
+
+class AdminWeb:
+    """Admin statistikasi uchun ichki HTTP server (faqat 127.0.0.1). Har bir API so'rovi Telegram
+    imzosi bilan tekshiriladi; xato urinishlar IP bo'yicha cheklanadi."""
+
+    def __init__(self, bot, token, path, port=WEBAPP_PORT):
+        self.bot, self.token, self.path, self.port = bot, token, path.strip("/"), port
+        self.fails = {}          # ip -> [vaqtlar]
+        self.lock = threading.Lock()
+
+    # ---------------- himoya
+    def blocked(self, ip):
+        with self.lock:
+            now = time.time()
+            xs = [t for t in self.fails.get(ip, []) if now - t < 600]
+            self.fails[ip] = xs
+            return len(xs) >= 10
+
+    def failed(self, ip, why):
+        with self.lock:
+            self.fails.setdefault(ip, []).append(time.time())
+            n = len(self.fails[ip])
+        log("mini app: rad etildi", ip, why, f"({n})")
+
+    # ---------------- ma'lumot
+    def stats(self):
+        b, st = self.bot, self.bot.store
+        now = time.time()
+        with st.lock:
+            users_raw = {k: dict(v) for k, v in st.users.items()}
+            watches_raw = [dict(w) for w in st.watches]
+            days = {d: dict(v) for d, v in st.stats["days"].items()}
+            tot = dict(st.stats["tot"])
+            acts = {w["i"]: b.active(w) for w in st.watches}
+        users, pays = [], []
+        for k, u in users_raw.items():
+            uid = int(k)
+            mine = [w for w in watches_raw if w["u"] == uid]
+            up = u.get("pay") or []
+            users.append({
+                "id": uid, "name": u.get("name") or "", "un": u.get("un") or "", "lg": u.get("lg") or "",
+                "since": u.get("since") or "", "last": u.get("last") or "", "blk": bool(u.get("blk")),
+                "admin": uid == b.admin, "pr": u.get("pr") or 0, "prem": uid == b.admin or (u.get("pr") or 0) > now,
+                "gift": bool(u.get("gift")), "w": len(mine), "nt": u.get("nt", 0),
+                "fr": u.get("fr", 0), "frt": u.get("frt", 0), "ref": u.get("ref") or 0,
+                "paid": sum(int(x.get("s") or 0) for x in up if not x.get("r")), "npay": len(up),
+                "kinds": sorted({kind(w["f"]) for w in mine}),
+            })
+            for x in up:
+                pays.append({"uid": uid, "name": u.get("name") or "", "un": u.get("un") or "", "t": x.get("t"),
+                             "plan": x.get("p"), "days": PLANS.get(x.get("p"), (0, 0))[0],
+                             "stars": int(x.get("s") or 0), "refunded": bool(x.get("r"))})
+        pays.sort(key=lambda x: x["t"] or "", reverse=True)
+        names = {int(k): v.get("name") or "" for k, v in users_raw.items()}
+        watches = []
+        for w in watches_raw:
+            a = acts.get(w["i"])
+            watches.append({
+                "id": w["i"], "uid": w["u"], "user": names.get(w["u"], ""), "kind": kind(w["f"]),
+                "route": route_name(w["f"], w["t"]), "ds": w["ds"], "rd": w.get("rd") or [],
+                "tr": len(w.get("tr") or []), "filters": filter_summary(w.get("fl") or {}, w.get("tr") or [],
+                                                                       "uz", kind(w["f"])),
+                "offers": sum(1 for v in (w.get("s") or {}).values() if v), "seats": sum((w.get("s") or {}).values()),
+                "err": bool(w.get("b")), "paused": a is None,
+                "partial": a is not None and (len(a[0]) < len(w["ds"]) or len(a[1]) < len(w.get("rd") or [])),
+            })
+        series = []
+        for i in range(29, -1, -1):
+            d = (today() - timedelta(days=i)).isoformat()
+            v = days.get(d, {})
+            series.append({"d": d, **{f: v.get(f, 0) for f in
+                                       ("nu", "nt", "lw", "qs", "rq", "bl", "fb", "pay", "st", "ref", "frx")}})
+        mem = {}
+        try:
+            for line in open("/proc/meminfo"):
+                k2, v2 = line.split(":")
+                if k2 in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+                    mem[k2] = int(v2.split()[0]) // 1024
+            mem["rss"] = int(next(x for x in open("/proc/self/status") if x.startswith("VmRSS")).split()[1]) // 1024
+            mem["load"] = open("/proc/loadavg").read().split()[:3]
+        except Exception:
+            pass
+        rev = ""
+        try:
+            gd = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".git")
+            head = open(os.path.join(gd, "HEAD")).read().strip()
+            rev = open(os.path.join(gd, head[5:])).read().strip()[:7] if head.startswith("ref:") else head[:7]
+        except Exception:
+            pass
+        return {
+            "now": now_str(), "bot": b.me, "rev": rev, "uptime": int(now - b.started),
+            "tot": tot, "series": series, "users": users, "watches": watches, "pays": pays,
+            "plans": {k: {"days": v[0], "stars": v[1], "friends": FRIEND_PLANS.get(k)} for k, v in PLANS.items()},
+            "limits": {"free_w": FREE_WATCHES, "free_d": FREE_DAYS, "prem_w": PREM_WATCHES, "prem_d": PREM_DAYS},
+            "cycle": {"rail_n": b.last_cycle[0], "rail_s": round(b.last_cycle[1], 1),
+                      "bus_n": b.last_bus[0], "bus_s": round(b.last_bus[1], 1),
+                      "backoff": b.backoff, "bus_cool": max(0, int(b.bus.cool - now)),
+                      "intervals": CHECK_INTERVALS, "old_bot": bool(b.old_tg)},
+            "mem": mem,
+        }
+
+    def action(self, req):
+        act, uid = req.get("act"), req.get("uid")
+        if not isinstance(uid, int) or str(uid) not in self.bot.store.users:
+            return {"ok": False, "msg": "Foydalanuvchi topilmadi"}
+        if act == "premium":
+            days = req.get("days")
+            if not isinstance(days, int) or not -1 < days <= 3650:
+                return {"ok": False, "msg": "Kun noto'g'ri"}
+            msg = self.bot.admin_cmd(f"/premium {uid} {days}")
+        elif act == "refund":
+            msg = self.bot.admin_cmd(f"/refund {uid}")
+        else:
+            return {"ok": False, "msg": "Noma'lum amal"}
+        log("mini app amal:", act, uid, req.get("days", ""), "->", re.sub(r"<[^>]+>", "", msg))
+        return {"ok": not msg.startswith("⚠️"), "msg": re.sub(r"<[^>]+>", "", html.unescape(msg))}
+
+    # ---------------- HTTP
+    def handler(self):
+        web = self
+
+        class H(BaseHTTPRequestHandler):
+            server_version = "x"
+            sys_version = ""
+
+            def log_message(self, *a):
+                pass
+
+            def ip(self):
+                return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+
+            def send(self, code, body=b"", ctype="text/plain; charset=utf-8"):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Security-Policy", WEB_CSP)
+                self.send_header("Strict-Transport-Security", "max-age=31536000")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            def route(self):
+                pre = "/" + web.path + "/"
+                p = urllib.parse.urlsplit(self.path).path
+                if not web.path or not p.startswith(pre):
+                    return None
+                return p[len(pre):]
+
+            def do_GET(self):
+                r = self.route()
+                if r is None or r not in WEB_FILES:
+                    return self.send(404, b"not found")
+                fn, ctype = WEB_FILES[r]
+                try:
+                    body = open(os.path.join(WEB_DIR, fn), "rb").read()
+                except OSError:
+                    return self.send(404, b"not found")
+                self.send(200, body, ctype)
+
+            do_HEAD = do_GET
+
+            def do_POST(self):
+                r = self.route()
+                ip = self.ip()
+                if r not in ("api/stats", "api/action"):
+                    return self.send(404, b"not found")
+                if web.blocked(ip):
+                    return self.send(429, b"too many")
+                try:
+                    n = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    n = -1
+                if not 0 < n <= 16384:
+                    web.failed(ip, "hajm")
+                    return self.send(400, b"bad")
+                try:
+                    req = json.loads(self.rfile.read(n))
+                    assert isinstance(req, dict)
+                except Exception:
+                    web.failed(ip, "json")
+                    return self.send(400, b"bad")
+                if not check_init_data(req.get("initData"), web.token, web.bot.admin):
+                    web.failed(ip, "imzo")
+                    return self.send(403, b"forbidden")
+                try:
+                    out = web.stats() if r == "api/stats" else web.action(req)
+                except Exception as e:
+                    log("mini app xato:", repr(e))
+                    return self.send(500, b"error")
+                self.send(200, json.dumps(out, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        return H
+
+    def serve(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler())
+        srv.daemon_threads = True
+        log("mini app:", f"127.0.0.1:{self.port}/{self.path[:4]}…")
+        srv.serve_forever()
+
+
 # ================================================================ asosiy
 def main():
     if not TG_TOKEN:
@@ -3262,6 +3511,14 @@ def main():
     threading.Thread(target=bot.bus_loop, args=(stop,), daemon=True).start()
     if bot.old_tg:
         threading.Thread(target=bot.old_loop, args=(stop,), daemon=True).start()
+    if WEBAPP_PATH and len(WEBAPP_PATH) >= 16:
+        threading.Thread(target=AdminWeb(bot, TG_TOKEN, WEBAPP_PATH).serve, daemon=True).start()
+        if WEBAPP_URL.startswith("https://"):
+            try:  # mini app tugmasi faqat admin chatida (pastki chap "Menu" tugmasi)
+                tg.call("setChatMenuButton", chat_id=admin, menu_button={
+                    "type": "web_app", "text": "📊 Statistika", "web_app": {"url": WEBAPP_URL}})
+            except Exception as e:
+                log("mini app tugmasi:", e)
     if BILLING_SUB:
         threading.Thread(target=Billing(BILLING_SUB, tg, admin).loop, args=(stop,), daemon=True).start()
 

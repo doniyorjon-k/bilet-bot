@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Biletchi — statistika</title>
+<link rel="stylesheet" href="admin.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div class="viz-root" id="app">
+  <header class="top">
+    <div>
+      <div class="title">📊 Biletchi statistikasi</div>
+      <div class="sub" id="sub">Yuklanmoqda…</div>
+    </div>
+    <button class="icon-btn" id="reload" aria-label="Yangilash">↻</button>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button data-tab="home" class="on" role="tab">Umumiy</button>
+    <button data-tab="users" role="tab">Foydalanuvchilar</button>
+    <button data-tab="watches" role="tab">Kuzatuvlar</button>
+    <button data-tab="pays" role="tab">To'lovlar</button>
+    <button data-tab="sys" role="tab">Tizim</button>
+  </nav>
+  <main id="main"><div class="empty">Yuklanmoqda…</div></main>
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+  <div class="sheet-bg" id="sheetbg" hidden></div>
+  <section class="sheet" id="sheet" hidden></section>
+</div>
+<script src="admin.js"></script>
+</body>
+</html>
