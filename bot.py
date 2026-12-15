@@ -33,6 +33,7 @@ import queue
 import random
 import re
 import sys
+import urllib.parse
 import threading
 import time
 from concurrent.futures import Future, TimeoutError as FutureTimeout
@@ -130,9 +131,18 @@ MONTHS = ["", "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul",
           "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"]
 STATE_MARK = "⚙️ BOT HOLATI — o'chirmang, qadab qo'ying"  # eski versiya belgisi (ko'chirish uchun)
 STATE_FILE = os.environ.get("STATE_FILE", "state/state.json")
-USER_WATCHES = 5     # oddiy foydalanuvchi uchun kuzatuvlar soni
+FREE_WATCHES = 1     # bepul tarif: kuzatuvlar soni
+FREE_DAYS = 2        # bepul tarif: bitta kuzatuvdagi sanalar (har yo'nalish uchun)
+PREM_WATCHES = 10    # 💎 Premium
+PREM_DAYS = 10
 ADMIN_WATCHES = 12
-MAX_DAYS = 7         # bitta kuzatuvdagi sanalar (har yo'nalish uchun)
+USER_WATCHES = FREE_WATCHES  # eski nom
+MAX_DAYS = PREM_DAYS         # eng ko'p sana (Premium)
+# Premium tariflari (Telegram Stars, "XTR"): kalit -> (kun, yulduz)
+PLANS = {"p1": (1, int(os.environ.get("PREM_1", "10"))), "p7": (7, int(os.environ.get("PREM_7", "50"))),
+         "p30": (30, int(os.environ.get("PREM_30", "150")))}
+FRIEND_PLANS = {"p1": 1, "p7": 3, "p30": 5}  # tarif -> nechta taklif qilingan do'st
+GIFT_DAYS = 30       # Premium chiqqanda mavjud foydalanuvchilarga sovg'a
 LOW_N = 3            # shundan kam joy qolsa — "joy kam qoldi" xabari
 # jo'nash vaqti filtri: (kod, nom, soatdan, soatgacha)
 TIME_SLOTS = [("", "Farqi yo'q", 0, 24), ("m", "Ertalab 05–12", 5, 12),
@@ -768,7 +778,7 @@ class TG:
 
     def updates(self, timeout):
         res = self.call("getUpdates", offset=self.offset, timeout=timeout,
-                        allowed_updates=["message", "callback_query"])
+                        allowed_updates=["message", "callback_query", "pre_checkout_query"])
         if res:
             self.offset = res[-1]["update_id"] + 1
         return res
@@ -837,6 +847,85 @@ TXT = {
     "moved_tail": ("🚚 Bot ko'chdi: @{u} — /start bosing, xabarlar u yerdan keladi.",
                    "🚚 Бот переехал: @{u} — нажмите /start, уведомления будут приходить оттуда."),
     "b_moved": ("➡️ @{u} ga o'tish", "➡️ Перейти в @{u}"),
+    "b_prem": ("💎 Premium", "💎 Premium"),
+    "prem_on_line": ("💎 Premium: <b>{d}</b> gacha", "💎 Premium: до <b>{d}</b>"),
+    "prem_title": ("💎 <b>Biletchi Premium</b>", "💎 <b>Biletchi Premium</b>"),
+    "prem_body": ("Bilet tugagan reysda joy kimdir biletini qaytarganda chiqadi — va bir necha daqiqada yana "
+                  "sotilib ketadi. <b>Kim birinchi xabar olsa, bilet o'shaniki.</b>\n\n"
+                  "🆓 <b>Bepul:</b>\n"
+                  "• {fw} ta kuzatuv\n"
+                  "• kuzatuvda {fd} ta sana\n\n"
+                  "💎 <b>Premium bilan:</b>\n"
+                  "• 🔎 <b>{pw} tagacha kuzatuv</b> — masalan, borish va qaytish, poyezd va avtobus bir vaqtda\n"
+                  "• 📅 <b>kuzatuvda {pd} tagacha sana</b> — \"shu hafta qaysi kun bo'lsa ham\" deb qo'yasiz\n"
+                  "• ⚡️ <b>birinchi navbat</b> — bot avval sizning yo'nalishingizni tekshiradi, joy chiqsa "
+                  "xabar sizga boshqalardan oldin keladi\n\n"
+                  "<b>Qanday olinadi:</b>\n"
+                  "⭐ Telegram Stars bilan — Telegramning o'zida, 1 daqiqada\n"
+                  "🎁 yoki <b>bepul</b> — do'stlaringizni taklif qiling",
+                  "Место в распроданном рейсе появляется, когда кто-то сдаёт билет, — и через несколько минут "
+                  "его снова покупают. <b>Кто первым узнал, тот и купил.</b>\n\n"
+                  "🆓 <b>Бесплатно:</b>\n"
+                  "• {fw} отслеживание\n"
+                  "• {fd} даты в отслеживании\n\n"
+                  "💎 <b>С Premium:</b>\n"
+                  "• 🔎 <b>до {pw} отслеживаний</b> — например, туда и обратно, поезд и автобус одновременно\n"
+                  "• 📅 <b>до {pd} дат в отслеживании</b> — «любой день на этой неделе»\n"
+                  "• ⚡️ <b>первая очередь</b> — бот сначала проверяет ваши направления, и уведомление о месте "
+                  "приходит вам раньше других\n\n"
+                  "<b>Как получить:</b>\n"
+                  "⭐ за Telegram Stars — прямо в Telegram, за минуту\n"
+                  "🎁 или <b>бесплатно</b> — пригласите друзей"),
+    "b_friends": ("🎁 Bepul olish — do'st taklif qilish", "🎁 Бесплатно — пригласить друзей"),
+    "fr_title": ("🎁 <b>Do'st taklif qiling — Premium bepul</b>", "🎁 <b>Пригласите друзей — Premium бесплатно</b>"),
+    "fr_body": ("Do'stingizga havolani yuboring. U botga kirib til tanlasa — sizga 1 do'st qo'shiladi.\n\n"
+                "• 1 do'st → 💎 1 kun\n• 3 do'st → 💎 7 kun\n• 5 do'st → 💎 30 kun\n\n"
+                "Sizning havolangiz:\n<code>{link}</code>\n\n"
+                "👥 Ishlatilmagan do'stlar: <b>{n}</b> (jami taklif qilgan: {t})",
+                "Отправьте другу ссылку. Когда он зайдёт в бота и выберет язык — вам засчитается 1 друг.\n\n"
+                "• 1 друг → 💎 1 день\n• 3 друга → 💎 7 дней\n• 5 друзей → 💎 30 дней\n\n"
+                "Ваша ссылка:\n<code>{link}</code>\n\n"
+                "👥 Неиспользованные друзья: <b>{n}</b> (всего приглашено: {t})"),
+    "b_share": ("📨 Do'stlarga yuborish", "📨 Отправить друзьям"),
+    "share_text": ("Poyezd, samolyot va avtobus biletlari tugaganmi? Bu bot joy chiqishi bilan xabar beradi 🎫",
+                   "Нет билетов на поезд, самолёт или автобус? Этот бот сообщит, как только появится место 🎫"),
+    "b_fr_plan": ("🎁 {days} kun — {need} do'st", "🎁 {days} дн. — {need} друз."),
+    "fr_short": ("⚠️ Yana {k} ta do'st kerak.", "⚠️ Нужно ещё друзей: {k}."),
+    "fr_new": ("🎉 Do'stingiz qo'shildi! Ishlatilmagan do'stlar: <b>{n}</b>. 💎 Premium → 🎁 bo'limida "
+               "Premium kunlariga almashtiring.",
+               "🎉 Ваш друг присоединился! Неиспользованных друзей: <b>{n}</b>. Обменяйте их на дни Premium "
+               "в разделе 💎 Premium → 🎁."),
+    "fr_got": ("✅ 💎 Premium +{days} kun ({d} gacha). Rahmat, do'stlaringiz bilan baham ko'rganingiz uchun!",
+               "✅ 💎 Premium +{days} дн. (до {d}). Спасибо, что делитесь с друзьями!"),
+    "prem_status_on": ("✅ Sizda Premium bor: <b>{d}</b> gacha. Uzaytirish mumkin 👇",
+                       "✅ У вас Premium до <b>{d}</b>. Можно продлить 👇"),
+    "prem_status_admin": ("👑 Admin: cheklovlar yo'q.", "👑 Админ: без ограничений."),
+    "b_plan": ("💎 {days} kun — {stars} ⭐", "💎 {days} дней — {stars} ⭐"),
+    "inv_title": ("Biletchi Premium — {days} kun", "Biletchi Premium — {days} дней"),
+    "inv_desc": ("{pw} tagacha kuzatuv, kuzatuvda {pd} tagacha sana, tekshiruvda birinchi navbat.",
+                 "До {pw} отслеживаний, до {pd} дат в каждом, первая очередь проверки."),
+    "paid": ("✅ <b>Premium yoqildi!</b> {d} gacha.\n\nRahmat! Endi {pw} tagacha kuzatuv va kuzatuvda {pd} tagacha sana "
+             "qo'ya olasiz, xabarlar sizga birinchi keladi ⚡️",
+             "✅ <b>Premium включён!</b> До {d}.\n\nСпасибо! Теперь до {pw} отслеживаний и до {pd} дат в каждом, "
+             "уведомления приходят вам первым ⚡️"),
+    "limit_free": ("⚠️ Bepul tarifda {n} ta kuzatuv. Yangisini qo'shish uchun avvalgisini to'xtating "
+                   "yoki 💎 Premium oling — {pw} tagacha kuzatuv.",
+                   "⚠️ В бесплатном тарифе {n} отслеживание. Остановите текущее "
+                   "или возьмите 💎 Premium — до {pw} отслеживаний."),
+    "days_free": ("Bepul tarifda bitta kuzatuvda {n} ta sana. 💎 Premium bilan — {pd} tagacha.",
+                  "В бесплатном тарифе {n} даты в отслеживании. С 💎 Premium — до {pd}."),
+    "paused": ("⏸ <b>To'xtatilgan</b> — Premium tugagan. Bepul tarifda {n} ta kuzatuv tekshiriladi; "
+               "💎 Premium olsangiz, bu kuzatuv yana ishlaydi.",
+               "⏸ <b>Приостановлено</b> — Premium закончился. В бесплатном тарифе проверяется {n} "
+               "отслеживание; с 💎 Premium это снова заработает."),
+    "paused_days": ("⏸ Bepul tarifda faqat birinchi {n} ta sana tekshirilmoqda. 💎 Premium bilan — hammasi.",
+                    "⏸ В бесплатном тарифе проверяются только первые {n} даты. С 💎 Premium — все."),
+    "prem_soon": ("⏳ 💎 Premium ertaga tugaydi ({d}). Uzaytirsangiz, kuzatuvlaringiz to'xtamaydi 👇",
+                  "⏳ 💎 Premium заканчивается завтра ({d}). Продлите, чтобы отслеживания не остановились 👇"),
+    "prem_end": ("💎 Premium tugadi. Bepul tarifda {n} ta kuzatuv va {d} ta sana tekshiriladi, qolganlari "
+                 "o'chirilmadi — to'xtab turibdi. Premium olsangiz, hammasi yana ishlaydi 👇",
+                 "💎 Premium закончился. В бесплатном тарифе проверяется {n} отслеживание и {d} даты, "
+                 "остальные не удалены — приостановлены. С Premium всё снова заработает 👇"),
     "b_quick": ("🔍 Hozir qidirish", "🔍 Поиск сейчас"),
     "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
     "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
@@ -1485,8 +1574,227 @@ class Bot:
     def is_note(self, uid, mid):
         return mid in self.store.user(uid)["k"]
 
+    # ------------------------------------------------ 💎 Premium
+    def is_prem(self, uid):
+        return uid == self.admin or (self.store.user(uid).get("pr") or 0) > time.time()
+
     def limit(self, uid):
-        return ADMIN_WATCHES if uid == self.admin else USER_WATCHES
+        if uid == self.admin:
+            return ADMIN_WATCHES
+        return PREM_WATCHES if self.is_prem(uid) else FREE_WATCHES
+
+    def days_limit(self, uid):
+        return PREM_DAYS if self.is_prem(uid) else FREE_DAYS
+
+    def prem_until(self, uid, lg):
+        ts = self.store.user(uid).get("pr") or 0
+        return (datetime.utcfromtimestamp(ts) + timedelta(hours=5)).strftime("%d.%m.%Y")
+
+    def active(self, w):
+        """Tekshiriladigan qism: (borish sanalari, qaytish sanalari) yoki None — to'xtatilgan.
+        Premium bo'lmasa: faqat birinchi FREE_WATCHES kuzatuv, unda birinchi FREE_DAYS sana."""
+        uid = w["u"]
+        if self.is_prem(uid):
+            return w["ds"], w.get("rd") or []
+        first = sorted(x["i"] for x in self.store.mine(uid))[:FREE_WATCHES]
+        if w["i"] not in first:
+            return None
+        return sorted(w["ds"])[:FREE_DAYS], sorted(w.get("rd") or [])[:FREE_DAYS]
+
+    def limit_screen(self, uid):
+        lg = self.lg(uid)
+        if self.is_prem(uid):
+            return self.limit_screen(uid)
+        return self.prem_screen(uid, T(lg, "limit_free", n=FREE_WATCHES, pw=PREM_WATCHES) + "\n\n")
+
+    def prem_screen(self, uid, note=""):
+        lg = self.lg(uid)
+        text = (note + T(lg, "prem_title") + "\n\n"
+                + T(lg, "prem_body", fw=FREE_WATCHES, fd=FREE_DAYS, pw=PREM_WATCHES, pd=PREM_DAYS))
+        if uid == self.admin:
+            text += "\n\n" + T(lg, "prem_status_admin")
+        elif self.is_prem(uid):
+            text += "\n\n" + T(lg, "prem_status_on", d=self.prem_until(uid, lg))
+        kb = [[btn(T(lg, "b_plan", days=dd, stars=stars), f"buy:{k}", "success")] for k, (dd, stars) in PLANS.items()]
+        kb.append([btn(T(lg, "b_friends"), "fr", "primary")])
+        kb.append([btn(T(lg, "b_back"), "menu")])
+        return text, kb
+
+    def ref_link(self, uid):
+        return f"https://t.me/{self.me or 'biletkuzatuvchi_bot'}?start=r{uid}"
+
+    def friends_screen(self, uid, note=""):
+        lg = self.lg(uid)
+        u = self.store.user(uid)
+        link = self.ref_link(uid)
+        text = (note + T(lg, "fr_title") + "\n\n"
+                + T(lg, "fr_body", link=link, n=u.get("fr", 0), t=u.get("frt", 0)))
+        share = "https://t.me/share/url?" + urllib.parse.urlencode({"url": link, "text": T(lg, "share_text")})
+        kb = [[url_btn(T(lg, "b_share"), share, "primary")]]
+        kb += [[btn(T(lg, "b_fr_plan", days=PLANS[k][0], need=need), f"frx:{k}",
+                    "success" if u.get("fr", 0) >= need else None)] for k, need in FRIEND_PLANS.items()]
+        kb.append([btn(T(lg, "b_back"), "prem")])
+        return text, kb
+
+    def friend_joined(self, uid):
+        """Taklif bilan kelgan yangi foydalanuvchi til tanladi — taklif qilganga 1 do'st."""
+        u = self.store.user(uid)
+        ref = u.get("ref")
+        if not ref or u.get("refok") or str(ref) not in self.store.users or ref == uid:
+            return
+        u["refok"] = 1
+        r = self.store.user(ref)
+        r["fr"] = r.get("fr", 0) + 1
+        r["frt"] = r.get("frt", 0) + 1
+        self.store.bump("ref")
+        log("taklif:", ref, "->", uid)
+        try:
+            self.send_note(ref, T(self.lg(ref), "fr_new", n=r["fr"]), [[btn(T(self.lg(ref), "b_friends"), "fr", "primary")]])
+        except Exception as e:
+            log("taklif xabari:", e)
+
+    def redeem(self, uid, plan):
+        lg = self.lg(uid)
+        need = FRIEND_PLANS[plan]
+        with self.store.lock:
+            u = self.store.user(uid)
+            have = u.get("fr", 0)
+            if have < need:
+                return self.friends_screen(uid, T(lg, "fr_short", k=need - have) + "\n\n")
+            days = PLANS[plan][0]
+            u["fr"] = have - need
+            u["pr"] = max(time.time(), u.get("pr") or 0) + days * 86400
+            u.pop("prs", None)
+            u.pop("pre", None)
+            self.store.bump("frx")
+        self.store.save()
+        return self.main_menu(uid, T(lg, "fr_got", days=days, d=self.prem_until(uid, lg)) + "\n\n")
+
+    def send_invoice(self, uid, plan):
+        lg = self.lg(uid)
+        days, stars = PLANS[plan]
+        res = self.tg.call("sendInvoice", chat_id=uid, title=T(lg, "inv_title", days=days),
+                           description=T(lg, "inv_desc", pw=PREM_WATCHES, pd=PREM_DAYS),
+                           payload=f"{plan}:{uid}", currency="XTR",
+                           prices=[{"label": T(lg, "inv_title", days=days), "amount": stars}])
+        with self.store.lock:
+            self.store.user(uid)["ui"].append(res["message_id"])
+
+    def on_precheckout(self, q):
+        """To'lovdan oldingi tekshiruv: 10 soniya ichida javob berish shart."""
+        plan, _, who = (q.get("invoice_payload") or "").partition(":")
+        good = (plan in PLANS and q.get("currency") == "XTR" and q.get("total_amount") == PLANS[plan][1]
+                and who == str((q.get("from") or {}).get("id")))
+        p = {"pre_checkout_query_id": q["id"], "ok": good}
+        if not good:
+            p["error_message"] = "Tarif eskirgan — /start bosib qayta urinib ko'ring."
+        self.tg.call("answerPreCheckoutQuery", **p)
+
+    def on_paid(self, uid, sp):
+        """Muvaffaqiyatli to'lov: Premium muddatini uzaytiradi."""
+        plan = (sp.get("invoice_payload") or "").partition(":")[0]
+        days = PLANS.get(plan, (0, 0))[0]
+        stars = int(sp.get("total_amount") or 0)
+        with self.store.lock:
+            u = self.store.user(uid)
+            base = max(time.time(), u.get("pr") or 0)
+            u["pr"] = base + days * 86400
+            u.pop("prs", None)
+            u.pop("pre", None)
+            u.setdefault("pay", []).append({"t": iso_now(), "p": plan, "s": stars,
+                                            "c": sp.get("telegram_payment_charge_id", "")})
+            self.store.bump("pay")
+            self.store.bump("st", stars)
+        self.store.save()
+        lg = self.lg(uid)
+        log("TO'LOV:", uid, plan, stars, "yulduz")
+        self.send_note(uid, T(lg, "paid", d=self.prem_until(uid, lg), pw=PREM_WATCHES, pd=PREM_DAYS))
+        self.send_ui(uid, *self.main_menu(uid))
+        if uid != self.admin:
+            u = self.store.user(uid)
+            who = html.escape(u.get("name") or "") + (f" @{u['un']}" if u.get("un") else "")
+            try:
+                self.tg.send(self.admin, f"💰 <b>To'lov:</b> {stars} ⭐ — {days} kun\n{who} (<code>{uid}</code>)\n"
+                                         f"Premium: {self.prem_until(uid, 'uz')} gacha")
+            except Exception as e:
+                log("admin to'lov xabari:", e)
+
+    def prem_tick(self):
+        """Premium tugashidan 1 kun oldin eslatma va tugaganda xabar (har biri bir marta)."""
+        now = time.time()
+        for uid_s, u in list(self.store.users.items()):
+            pr = u.get("pr") or 0
+            if not pr or u.get("blk"):
+                continue
+            uid = int(uid_s)
+            lg = u.get("lg") or "uz"
+            kb = [[btn(T(lg, "b_plan", days=dd, stars=stars), f"buy:{k}", "success")]
+                  for k, (dd, stars) in PLANS.items()]
+            try:
+                if now < pr <= now + 86400 and u.get("prs") != pr:
+                    u["prs"] = pr
+                    self.send_note(uid, T(lg, "prem_soon", d=self.prem_until(uid, lg)), kb)
+                elif pr <= now and u.get("pre") != pr:
+                    u["pre"] = pr
+                    if self.store.mine(uid):
+                        self.send_note(uid, T(lg, "prem_end", n=FREE_WATCHES, d=FREE_DAYS), kb)
+            except Exception as e:
+                log("premium eslatma:", uid, e)
+
+    def gift_existing(self):
+        """Premium chiqqan kuni: mavjud foydalanuvchilarga GIFT_DAYS kun sovg'a (bir marta)."""
+        st = self.store
+        if st.stats.get("gift"):
+            return 0
+        n = 0
+        with st.lock:
+            for uid_s, u in st.users.items():
+                if int(uid_s) != self.admin and not u.get("pr"):
+                    u["pr"] = time.time() + GIFT_DAYS * 86400
+                    u["gift"] = 1
+                    n += 1
+            st.stats["gift"] = n or 1
+        st.save()
+        log("premium sovg'a:", n, "foydalanuvchiga", GIFT_DAYS, "kun")
+        return n
+
+    def admin_cmd(self, text):
+        """/premium <id> <kun> — Premium berish (0 — olib qo'yish); /refund <id> — oxirgi to'lovni qaytarish."""
+        parts = text.split()
+        try:
+            uid = int(parts[1])
+        except (IndexError, ValueError):
+            return "Format: /premium &lt;id&gt; &lt;kun&gt;  yoki  /refund &lt;id&gt;"
+        if str(uid) not in self.store.users:
+            return f"Foydalanuvchi topilmadi: {uid}"
+        u = self.store.user(uid)
+        if parts[0] == "/premium":
+            try:
+                days = int(parts[2]) if len(parts) > 2 else 30
+            except ValueError:
+                return "Kun soni raqam bo'lsin"
+            with self.store.lock:
+                u["pr"] = (max(time.time(), u.get("pr") or 0) + days * 86400) if days > 0 else 0
+                u.pop("prs", None)
+                u.pop("pre", None)
+            self.store.save()
+            return (f"✅ {uid}: Premium {self.prem_until(uid, 'uz')} gacha" if days > 0
+                    else f"✅ {uid}: Premium olib qo'yildi")
+        pays = [x for x in u.get("pay") or [] if x.get("c") and not x.get("r")]
+        if not pays:
+            return f"{uid}: qaytariladigan to'lov yo'q"
+        last = pays[-1]
+        try:
+            self.tg.call("refundStarPayment", user_id=uid, telegram_payment_charge_id=last["c"])
+        except Exception as e:
+            return f"⚠️ Qaytarib bo'lmadi: {html.escape(str(e))}"
+        with self.store.lock:
+            last["r"] = 1
+            days = PLANS.get(last.get("p"), (0, 0))[0]
+            u["pr"] = max(0, (u.get("pr") or 0) - days * 86400)
+            self.store.bump("st", -int(last.get("s") or 0))
+        self.store.save()
+        return f"↩️ {uid}: {last.get('s')} ⭐ qaytarildi, Premium {days} kunga qisqardi"
 
     # ------------------------------------------------ ekranlar
     def main_menu(self, uid, note=""):
@@ -1494,9 +1802,13 @@ class Bot:
         mine = self.store.mine(uid)
         kb = [[btn(T(lg, "b_new"), "new", "success")],
               [btn(T(lg, "b_quick"), "qs")]]
-        kb += [[btn(watch_title(w, lg), f"w:{w['i']}", "primary")] for w in mine]
+        kb += [[btn(("" if self.active(w) else "⏸ ") + watch_title(w, lg), f"w:{w['i']}",
+                    "primary" if self.active(w) else None)] for w in mine]
         kb.append(([btn(T(lg, "b_checkall"), "chk")] if mine else []) + [btn(T(lg, "b_more"), "more")])
-        text = (note + T(lg, "title") + "\n" + T(lg, "intro") + "\n\n"
+        kb.insert(-1, [btn(T(lg, "b_prem"), "prem", None if self.is_prem(uid) else "primary")])
+        prem = (T(lg, "prem_on_line", d=self.prem_until(uid, lg)) + "\n"
+                if uid != self.admin and self.is_prem(uid) else "")
+        text = (note + T(lg, "title") + "\n" + T(lg, "intro") + "\n\n" + prem
                 + (T(lg, "n_watches", n=len(mine)) if mine else T(lg, "no_watches")))
         return text, kb
 
@@ -1522,7 +1834,8 @@ class Bot:
 
     def more_menu(self, uid):
         lg = self.lg(uid)
-        kb = [[btn(T(lg, "b_feedback"), "fb")],
+        kb = [[btn(T(lg, "b_prem"), "prem", "primary")],
+              [btn(T(lg, "b_feedback"), "fb")],
               [btn(T(lg, "b_help"), "help")],
               [btn(T(lg, "b_lang"), "lang")]]
         if self.favs(uid):
@@ -1534,7 +1847,7 @@ class Bot:
 
     def help_screen(self, uid):
         lg = self.lg(uid)
-        text = T(lg, "help", d=MAX_DAYS, low=LOW_N, n=self.limit(uid))
+        text = T(lg, "help", d=self.days_limit(uid), low=LOW_N, n=self.limit(uid))
         return text, [[btn(T(lg, "b_new"), "new", "success")], [btn(T(lg, "b_back"), "more")]]
 
     def lang_menu(self):
@@ -1734,7 +2047,7 @@ class Bot:
         kb.append([btn(T(lg, "b_back"), "back")])
         route = route_name(d["t"], d["f"], lg) if ret else route_name(d["f"], d["t"], lg)
         text = (f"<b>{T(lg, 'ret_prefix') if ret else '📅 '}{route}</b>\n"
-                + T(lg, "cal_help", n=MAX_DAYS)
+                + T(lg, "cal_help", n=self.days_limit(uid))
                 + ("\n\n" + T(lg, "selected", s=dates_label(sel)) if sel else ""))
         if d.get("warn"):
             text += f"\n\n⚠️ {d.pop('warn')}"
@@ -1797,6 +2110,11 @@ class Bot:
     def card(self, w, cur=None, err=None, head=""):
         lg = self.lg(w["u"])
         text = head + f"<b>{T(lg, 'watch')}: {watch_title(w, lg)}</b>\n"
+        act = self.active(w) if w.get("i") else (w["ds"], w.get("rd") or [])
+        if act is None:
+            text += T(lg, "paused", n=FREE_WATCHES) + "\n"
+        elif len(act[0]) < len(w["ds"]) or len(act[1]) < len(w.get("rd") or []):
+            text += T(lg, "paused_days", n=FREE_DAYS) + "\n"
         tk = kind(w["f"])
         air = tk == "air"
         fs = filter_summary(w.get("fl") or {}, w.get("tr") or [], lg, tk)
@@ -1870,6 +2188,11 @@ class Bot:
             f"🚆 {sum(1 for w in st.watches if kind(w['f']) == 'rail')}, "
             f"✈️ {sum(1 for w in st.watches if kind(w['f']) == 'air')}, "
             f"🚌 {sum(1 for w in st.watches if kind(w['f']) == 'bus')})",
+            f"💎 Premium: <b>{sum(1 for k, u in st.users.items() if int(k) != self.admin and (u.get('pr') or 0) > time.time())}</b> "
+            f"kishi; to'lovlar: bugun {day.get('pay', 0)}, jami {tot.get('pay', 0)}; "
+            f"tushum: bugun {day.get('st', 0)} ⭐, jami {tot.get('st', 0)} ⭐",
+            f"🎁 Takliflar: bugun {day.get('ref', 0)}, jami {tot.get('ref', 0)}; "
+            f"Premium'ga almashtirilgan: {tot.get('frx', 0)} marta",
             f"🎉 Bilet xabarlari: bugun {day.get('nt', 0)}, jami {tot.get('nt', 0)}",
             f"⏳ \"Joy kam qoldi\": bugun {day.get('lw', 0)}, jami {tot.get('lw', 0)}",
             f"💬 Takliflar: bugun {day.get('fb', 0)}, jami {tot.get('fb', 0)}",
@@ -2060,8 +2383,21 @@ class Bot:
             u["lg"] = "uz" if lg == "ru" else "ru"
             self.show(uid, here, self.more_menu(uid))
             return
+        if data == "prem":
+            self.show(uid, here, self.prem_screen(uid))
+            return
+        if data == "fr":
+            self.show(uid, here, self.friends_screen(uid))
+            return
+        if data.startswith("frx:") and data[4:] in FRIEND_PLANS:
+            self.show(uid, here, self.redeem(uid, data[4:]))
+            return
+        if data.startswith("buy:") and data[4:] in PLANS:
+            self.send_invoice(uid, data[4:])
+            return
         if data.startswith("lang:"):
             st.user(uid)["lg"] = data[5:] if data[5:] in LANGS else "uz"
+            self.friend_joined(uid)
             self.show(uid, here, self.main_menu(uid))
             return
         if data == "fb":
@@ -2122,7 +2458,7 @@ class Bot:
                 self.show(uid, here, self.qcal_menu(uid))
                 return
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                self.show(uid, here, self.limit_screen(uid))
                 return
             d = self.new_draft(uid, f, t)
             d["step"] = "dates"
@@ -2131,7 +2467,7 @@ class Bot:
         if data.startswith("renew:"):
             _, f, t, k = data.split(":")
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                self.show(uid, here, self.limit_screen(uid))
                 return
             old = (st.user(uid).get("ended") or {}).get(k) or {}
             d = self.new_draft(uid, f, t)
@@ -2143,7 +2479,7 @@ class Bot:
             return
         if data == "new":
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                self.show(uid, here, self.limit_screen(uid))
                 return
             self.new_draft(uid)
             self.show(uid, here, self.city_menu(uid, T(lg, "from_q"), "from"))
@@ -2186,7 +2522,7 @@ class Bot:
             w = st.get(int(data[4:]), uid)
             if w:
                 if len(st.mine(uid)) >= self.limit(uid):
-                    self.show(uid, here, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                    self.show(uid, here, self.limit_screen(uid))
                     return
                 d = self.new_draft(uid, w["t"], w["f"])
                 d["step"] = "dates"
@@ -2263,7 +2599,7 @@ class Bot:
         elif data == "q_watch" and d.get("q") and d.get("qd"):
             if len(st.mine(uid)) >= self.limit(uid):
                 self.drafts.pop(uid, None)
-                self.show(uid, mid, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                self.show(uid, mid, self.limit_screen(uid))
                 return
             qd = date.fromisoformat(d["qd"])
             d.update(q=False, dates=[d["qd"]], sel=[], step="trains", ym=(qd.year, qd.month))
@@ -2307,9 +2643,11 @@ class Bot:
             else:
                 sel.append(ds)
             sel.sort()
-            if len(sel) > MAX_DAYS:
-                del sel[MAX_DAYS:]
-                d["warn"] = T(lg, "max_days", n=MAX_DAYS)
+            lim = self.days_limit(uid)
+            if len(sel) > lim:
+                del sel[lim:]
+                d["warn"] = (T(lg, "max_days", n=lim) if self.is_prem(uid)
+                             else T(lg, "days_free", n=lim, pd=PREM_DAYS))
             self.show(uid, mid, self.calendar_menu(uid))
         elif data == "day_clear":
             d["rdates" if d["step"] == "rdates" else "dates"].clear()
@@ -2421,7 +2759,8 @@ class Bot:
         d = self.drafts.pop(uid)
         fl = {k: v for k, v in d["fl"].items() if v}
         tr = d["sel"] if d["sel"] and len(d["sel"]) < len(d["trains"]) else []
-        fields = {"f": d["f"], "t": d["t"], "ds": sorted(d["dates"]), "rd": sorted(d["rdates"]),
+        lim = self.days_limit(uid)
+        fields = {"f": d["f"], "t": d["t"], "ds": sorted(d["dates"])[:lim], "rd": sorted(d["rdates"])[:lim],
                   "tr": tr, "fl": fl}
         w = st.get(d.get("edit"), uid) if d.get("edit") else None
         if w:
@@ -2429,7 +2768,7 @@ class Bot:
             head = T(lg, "edited")
         else:
             if len(st.mine(uid)) >= self.limit(uid):
-                self.show(uid, mid, self.main_menu(uid, T(lg, "limit", n=self.limit(uid)) + "\n\n"))
+                self.show(uid, mid, self.limit_screen(uid))
                 return
             w = st.add(dict(fields, u=uid, s={}, lw=[], b=0))
             self.bump_fav(uid, w["f"], w["t"])
@@ -2450,8 +2789,13 @@ class Bot:
             return
         self.drafts.pop(uid, None)
         u = self.store.user(uid)
+        mref = re.match(r"/start\s+r(\d+)$", text)
+        if mref and not u.get("lg") and "ref" not in u and int(mref.group(1)) != uid:
+            u["ref"] = int(mref.group(1))
         if not u.get("lg") and not text.startswith(("/stats", "/check", "/list", "/help")):
             self.send_ui(uid, *self.lang_menu())
+        elif text.startswith(("/premium", "/refund")) and uid == self.admin:
+            self.send_ui(uid, *self.main_menu(uid, self.admin_cmd(text) + "\n\n"))
         elif text.startswith("/stats") and uid == self.admin:
             self.send_ui(uid, *self.stats_screen())
         elif text.startswith("/check") or text.startswith("/list"):
@@ -2508,22 +2852,30 @@ class Bot:
         with st.lock:
             watches = [w for w in st.watches if not st.user(w["u"]).get("blk")
                        and (kinds is None or kind(w["f"]) in kinds)]
+            acts = {w["i"]: self.active(w) for w in watches}
+            prem = {w["i"] for w in watches if self.is_prem(w["u"])}
+        # to'xtatilganlar (Premium tugagan) tekshirilmaydi; 💎 Premium kuzatuvlari birinchi navbatda
+        watches = [w for w in watches if acts[w["i"]] is not None]
+        watches.sort(key=lambda w: w["i"] not in prem)
         # bir xil yo'nalish+sana uchun bitta so'rov — hamma foydalanuvchiga umumiy
-        queries = []
+        queries, pq = [], set()
         for w in watches:
-            for f, t, ds in ((w["f"], w["t"], w["ds"]), (w["t"], w["f"], w.get("rd") or [])):
-                for dd in ds:
+            ds, rd = acts[w["i"]]
+            for f, t, dd_list in ((w["f"], w["t"], ds), (w["t"], w["f"], rd)):
+                for dd in dd_list:
                     if (f, t, dd) not in queries:
                         queries.append((f, t, dd))
+                    if w["i"] in prem:
+                        pq.add((f, t, dd))
         t0 = time.time()
         results = {}
         sent = 0
         # avtobus sahifalari o'z oqimida ochiladi: oldindan navbatga qo'yamiz (sana tartibida — bitta
         # sahifa 3 kunni olib keladi), poyezd va samolyot so'rovlari esa shu vaqtda bajariladi
-        queries.sort(key=lambda q: (kind(q[0]) == "bus", q))
+        queries.sort(key=lambda q: (kind(q[0]) == "bus", q not in pq, q))
         for q in queries:
             if kind(q[0]) == "bus":
-                self.bus.want(*q)
+                self.bus.want(*q, prio=0 if q in pq else 1)
         bus_calls = self.bus.calls
         for q in queries:
             src = self.src(q[0])
@@ -2555,23 +2907,29 @@ class Bot:
 
         changed = False
         for w in watches:
+            ds, rd = acts[w["i"]]
+            part = len(ds) < len(w["ds"]) or len(rd) < len(w.get("rd") or [])
             try:
-                cur = self.watch_offers(w, fetch)
+                cur = self.watch_offers(dict(w, ds=ds, rd=rd) if part else w, fetch)
             except Exception:
                 continue
             with st.lock:
                 if not st.get(w["i"]):
                     continue
-                changed |= self.process(w, cur)
+                skip = set(w["ds"]) - set(ds) | set(w.get("rd") or []) - set(rd) if part else ()
+                changed |= self.process(w, cur, skip)
         if changed:
             st.save()
         return sum(1 for r in results.values() if r is None)
 
-    def process(self, w, cur):
-        """Bitta kuzatuv uchun yangi holatni solishtiradi va kerak bo'lsa xabar yuboradi."""
+    def process(self, w, cur, skip=()):
+        """Bitta kuzatuv uchun yangi holatni solishtiradi va kerak bo'lsa xabar yuboradi.
+        skip — tekshirilmagan (to'xtatilgan) sanalar: ularning eski holati saqlanadi."""
         uid = w["u"]
         old = w.get("s") or {}
         new_state = {k: o["n"] for k, o in cur.items()}
+        if skip:
+            new_state.update({k: v for k, v in old.items() if k.split("|")[1] in skip})
         tk = kind(w["f"])
         air = tk == "air"
         drops, px_moved, kn_moved = [], False, False
@@ -2682,6 +3040,7 @@ class Bot:
             delay = random.choice(CHECK_INTERVALS) + random.uniform(-1, 1)
             try:
                 self.check_all(kinds=("rail", "air"))
+                self.prem_tick()
                 if self.backoff and self.block_mid:
                     try:
                         self.tg.edit(self.admin, self.block_mid,
@@ -2883,6 +3242,7 @@ def main():
     store = Store(admin)
     bot = Bot(tg, rail, store, admin)
     bot.me, bot.me_id = me["username"], me["id"]
+    bot.gift_existing()
     if OLD_TG_TOKEN and OLD_TG_TOKEN != TG_TOKEN:
         bot.old_tg = TG(OLD_TG_TOKEN)
         log("eski bot:", "@" + bot.old_tg.call("getMe")["username"], "-> yangi manzilni ko'rsatadi")
@@ -2915,6 +3275,12 @@ def main():
         bot.tg_alive = time.time()
         try:
             for upd in tg.updates(25):
+                if upd.get("pre_checkout_query"):
+                    try:
+                        bot.on_precheckout(upd["pre_checkout_query"])
+                    except Exception as e:
+                        log("to'lov tekshiruvi xato:", repr(e))
+                    continue
                 cq = upd.get("callback_query")
                 m = upd.get("message")
                 chat = ((cq or {}).get("message") or m or {}).get("chat") or {}
@@ -2929,6 +3295,8 @@ def main():
                         bot.touch(uid, frm)
                         if cq and cq.get("message"):
                             bot.on_callback(uid, cq)
+                        elif m and m.get("successful_payment"):
+                            bot.on_paid(uid, m["successful_payment"])
                         elif m and m.get("text"):
                             bot.on_message(uid, m)
                 except Exception as e:

@@ -149,6 +149,24 @@ avto-yangilanish ogohlantirishlari faqat adminga.
 Bot chatni toza tutadi: eski menyu va buyruqlar o'chadi, bilet xabarlari esa doim qoladi.
 
 
+## 💎 Premium (Telegram Stars)
+
+| | Bepul | 💎 Premium |
+|---|---|---|
+| Kuzatuvlar | 1 | 10 |
+| Kuzatuvdagi sanalar | 2 | 10 |
+| Tekshiruv navbati | oddiy | birinchi (joy chiqsa, avval Premium'ga xabar) |
+
+- **Narx:** 1 kun — 10 ⭐, 7 kun — 50 ⭐, 30 kun — 150 ⭐ (`PREM_1`, `PREM_7`, `PREM_30` bilan o'zgartiriladi).
+  To'lov Telegram Stars (`XTR`) bilan, bot karta ma'lumotini ko'rmaydi. Yulduzlar botning Stars balansiga tushadi.
+- **Do'st taklif qilish:** har kimning havolasi `t.me/<bot>?start=r<id>`. Yangi foydalanuvchi shu havola bilan
+  kirib til tanlasa — taklif qilganga 1 do'st. Almashtirish: 1 do'st → 1 kun, 3 → 7 kun, 5 → 30 kun.
+- **Muddat tugasa:** kuzatuvlar o'chmaydi — birinchi kuzatuvning birinchi 2 sanasi tekshiriladi, qolganlari
+  ⏸ to'xtab turadi. Tugashidan 1 kun oldin eslatma keladi.
+- **Admin:** `/premium <id> <kun>` — Premium berish (`0` — olib qo'yish), `/refund <id>` — oxirgi to'lovni
+  qaytarish. Har to'lov haqida adminga xabar; /stats'da Premium soni, to'lovlar, tushum va takliflar.
+- Premium chiqqan kuni mavjud foydalanuvchilarga 30 kun sovg'a qilinadi (bir marta).
+
 ## 4. Band qilish tugmasi
 Bot xabaridagi **🛒 … — band qilish** tugmasi saytda chipta chiqqan poyezdning vagon va joy
 tanlash sahifasini to'g'ridan-to'g'ri ochadi (telefonda ham, kompyuterda ham). Joy, yo'lovchi,
