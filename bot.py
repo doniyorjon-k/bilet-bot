@@ -8,6 +8,9 @@ Yangi joy paydo bo'lsa yoki ko'paysa, joy kam qolsa — darhol xabar yuboradi.
 Muhit o'zgaruvchilari:
   TG_TOKEN        - @BotFather bergan token (majburiy)
   TG_CHAT_ID      - admin Telegram ID: /stats va statistika faqat unga
+  OLD_TG_TOKEN    - (ixtiyoriy) eski botning tokeni, bot yangi username'ga ko'chganda:
+                    eski bot yozganlarga yangi manzilni ko'rsatadi, yangi botda hali /start
+                    bosmaganlarga joy xabarlari eski bot orqali boradi
   CHECK_INTERVAL  - tekshirish oraliqlari, soniyada, vergul bilan
                     (standart "10,15,20": har safar tasodifan bittasi)
   MAX_RUNTIME     - shuncha soniyadan keyin o'zi to'xtaydi (0 = cheksiz)
@@ -138,6 +141,7 @@ TIME_SLOTS = [("", "Farqi yo'q", 0, 24), ("m", "Ertalab 05–12", 5, 12),
 
 TG_TOKEN = "".join(os.environ.get("TG_TOKEN", "").split())
 TG_CHAT_ID = "".join(os.environ.get("TG_CHAT_ID", "").split())
+OLD_TG_TOKEN = "".join(os.environ.get("OLD_TG_TOKEN", "").split())
 CHECK_INTERVALS = [max(5, int(x)) for x in
                    os.environ.get("CHECK_INTERVAL", "10,15,20").split(",") if x.strip()]
 MAX_RUNTIME = int(os.environ.get("MAX_RUNTIME", "0"))
@@ -824,6 +828,15 @@ TXT = {
                   "📋 Ваши отслеживания: <b>{n}</b> — нажмите, чтобы открыть 👇"),
     "no_watches": ("➕ <b>Yangi kuzatuv</b> boshlang yoki 🔍 hozir qayerda joy borligini ko'ring 👇",
                    "➕ Начните <b>новое отслеживание</b> или 🔍 посмотрите, где места есть сейчас 👇"),
+    "moved": ("🚚 <b>Bot yangi manzilga ko'chdi:</b> @{u}\n\n"
+              "Kuzatuvlaringiz va sozlamalaringiz saqlangan — yangi botda <b>/start</b> bosing, "
+              "hammasi joyida bo'ladi. Joy xabarlari endi u yerdan keladi.",
+              "🚚 <b>Бот переехал:</b> @{u}\n\n"
+              "Ваши отслеживания и настройки сохранены — нажмите <b>/start</b> в новом боте, "
+              "всё будет на месте. Уведомления о местах теперь приходят оттуда."),
+    "moved_tail": ("🚚 Bot ko'chdi: @{u} — /start bosing, xabarlar u yerdan keladi.",
+                   "🚚 Бот переехал: @{u} — нажмите /start, уведомления будут приходить оттуда."),
+    "b_moved": ("➡️ @{u} ga o'tish", "➡️ Перейти в @{u}"),
     "b_quick": ("🔍 Hozir qidirish", "🔍 Поиск сейчас"),
     "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
     "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
@@ -1353,6 +1366,10 @@ class Bot:
         self.last_bus = (0, 0.0)    # avtobus tsikli
         self.hits = {}         # oddiy spam himoyasi
         self.tg_alive = time.time()  # Telegram tsikli oxirgi marta aylangan payt
+        self.old_tg = None   # eski bot (ko'chishdan keyin): OLD_TG_TOKEN
+        self.me = ""         # botning username'i (ko'chish xabari uchun)
+        self.me_id = 0       # botning ID si: boshqa botdagi xabar raqamlari bilan aralashmasin
+        self.moved_at = {}   # eski botda ko'chish xabari oxirgi marta ko'rsatilgan payt
         self.hc_last = 0
         self.bc_busy = False
 
@@ -1379,6 +1396,14 @@ class Bot:
         try:
             mid = self.tg.send(uid, text, kb)["message_id"]
         except RuntimeError as e:
+            if self.old_tg and any(x in str(e) for x in ("chat not found", "can't initiate")):
+                # yangi botda hali /start bosmagan — xabar eski bot orqali, yangi manzil bilan
+                lg = self.lg(uid)
+                try:
+                    return self.old_tg.send(uid, text + "\n\n" + T(lg, "moved_tail", u=self.me),
+                                            (kb or []) + self.moved_kb(lg))["message_id"]
+                except RuntimeError as e2:
+                    e = e2
             if any(x in str(e) for x in ("blocked", "deactivated", "chat not found")):
                 u["blk"] = 1
                 log("foydalanuvchi botni bloklagan:", uid)
@@ -1387,6 +1412,53 @@ class Bot:
         with self.store.lock:
             u["k"].append(mid)
         return mid
+
+    def moved_kb(self, lg):
+        return [[url_btn(T(lg, "b_moved", u=self.me), f"https://t.me/{self.me}", "success")]]
+
+    def touch(self, uid, frm):
+        """Foydalanuvchidan (shu botga) xabar keldi. store.lock ichida chaqiriladi."""
+        u = self.store.user(uid)
+        u["name"] = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x)
+        u["un"] = frm.get("username") or ""
+        u["last"] = iso_now()
+        u.pop("blk", None)
+        if self.me_id and u.get("bt") != self.me_id:
+            if u.get("bt") or self.old_tg:
+                # boshqa botdan ko'chib kelgan: eski chatdagi xabar raqamlari bu yerda yaroqsiz
+                u["ui"], u["k"] = [], []
+                for w in self.store.mine(uid):
+                    w["m"] = None
+            u["bt"] = self.me_id
+
+    def old_loop(self, stop):
+        """Eski bot: unga yozgan har kimga yangi manzilni ko'rsatadi (foydalanuvchiga daqiqada bir marta)."""
+        while not stop.is_set():
+            try:
+                for upd in self.old_tg.updates(25):
+                    cq = upd.get("callback_query")
+                    m = upd.get("message")
+                    chat = ((cq or {}).get("message") or m or {}).get("chat") or {}
+                    if cq:
+                        try:
+                            self.old_tg.call("answerCallbackQuery", callback_query_id=cq["id"],
+                                             text=f"→ @{self.me}")
+                        except Exception:
+                            pass
+                    if chat.get("type") != "private":
+                        continue
+                    uid = chat["id"]
+                    if time.time() - self.moved_at.get(uid, 0) < 60:
+                        continue
+                    self.moved_at[uid] = time.time()
+                    lg = self.lg(uid) if str(uid) in self.store.users else "uz"
+                    try:
+                        self.old_tg.send(uid, T(lg, "moved", u=self.me), self.moved_kb(lg))
+                    except Exception as e:
+                        log("eski bot javobi:", uid, e)
+            except Exception as e:
+                log("eski bot xato:", e)
+                stop.wait(5)
 
     def clean(self, uid, keep=()):
         keep = {k for k in keep if k}
@@ -2810,6 +2882,10 @@ def main():
 
     store = Store(admin)
     bot = Bot(tg, rail, store, admin)
+    bot.me, bot.me_id = me["username"], me["id"]
+    if OLD_TG_TOKEN and OLD_TG_TOKEN != TG_TOKEN:
+        bot.old_tg = TG(OLD_TG_TOKEN)
+        log("eski bot:", "@" + bot.old_tg.call("getMe")["username"], "-> yangi manzilni ko'rsatadi")
 
     try:
         t0 = time.time()
@@ -2824,6 +2900,8 @@ def main():
     stop = threading.Event()
     threading.Thread(target=bot.checker_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=bot.bus_loop, args=(stop,), daemon=True).start()
+    if bot.old_tg:
+        threading.Thread(target=bot.old_loop, args=(stop,), daemon=True).start()
     if BILLING_SUB:
         threading.Thread(target=Billing(BILLING_SUB, tg, admin).loop, args=(stop,), daemon=True).start()
 
@@ -2848,11 +2926,7 @@ def main():
                     continue
                 try:
                     with store.lock:
-                        u = store.user(uid)
-                        u["name"] = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x)
-                        u["un"] = frm.get("username") or ""
-                        u["last"] = iso_now()
-                        u.pop("blk", None)
+                        bot.touch(uid, frm)
                         if cq and cq.get("message"):
                             bot.on_callback(uid, cq)
                         elif m and m.get("text"):
