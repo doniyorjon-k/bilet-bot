@@ -812,17 +812,18 @@ SLOTS_RU = {"": "Не важно", "m": "Утро 05–12", "d": "День 12–
 
 TXT = {
     # asosiy menyu
-    "title": ("🎫 <b>Bilet kuzatuvchi</b>", "🎫 <b>Отслеживание билетов</b>"),
-    "intro": ("🚆 Poyezd (eticket.uzrailpass.uz), ✈️ Silk Avia va 🚌 avtobus (avtoticket.uz) reyslarida "
-              "bo'sh joy paydo bo'lishi bilan xabar beraman.",
-              "Сообщу, как только появятся места на 🚆 поезда (eticket.uzrailpass.uz), "
-              "✈️ рейсы Silk Avia и 🚌 автобусы (avtoticket.uz)."),
-    "n_watches": ("Kuzatuvlaringiz: <b>{n} ta</b>. Ochish uchun bosing.",
-                  "Ваши отслеживания: <b>{n}</b>. Нажмите, чтобы открыть."),
-    "no_watches": ("Hozircha kuzatuv yo'q. Kuzatuv boshlang — joy chiqishi bilan xabar beraman. "
-                   "Yoki 🔍 hozir qaysi 🚆 poyezd, ✈️ samolyot va 🚌 avtobusda joy borligini ko'ring 👇",
-                   "Пока нет отслеживаний. Начните отслеживание — сообщу, как только появятся места. "
-                   "Или 🔍 посмотрите, где места есть прямо сейчас: 🚆 поезда, ✈️ самолёты и 🚌 автобусы 👇"),
+    "title": ("🎫 <b>Biletchi</b> — poyezd, samolyot va avtobus biletlari bir joyda",
+              "🎫 <b>Biletchi</b> — билеты на поезд, самолёт и автобус в одном месте"),
+    "intro": ("\n🚆 Poyezd  ·  ✈️ Samolyot  ·  🚌 Avtobus\n\n"
+              "Bilet tugaganmi? Kuzatuvga qo'ying — kimdir qaytargan yoki yangi joy chiqishi bilan "
+              "<b>birinchi bo'lib</b> xabar beraman ⚡️",
+              "\n🚆 Поезд  ·  ✈️ Самолёт  ·  🚌 Автобус\n\n"
+              "Билетов нет? Поставьте отслеживание — как только кто-то сдаст билет или появится место, "
+              "сообщу <b>первым</b> ⚡️"),
+    "n_watches": ("📋 Kuzatuvlaringiz: <b>{n} ta</b> — ochish uchun bosing 👇",
+                  "📋 Ваши отслеживания: <b>{n}</b> — нажмите, чтобы открыть 👇"),
+    "no_watches": ("➕ <b>Yangi kuzatuv</b> boshlang yoki 🔍 hozir qayerda joy borligini ko'ring 👇",
+                   "➕ Начните <b>новое отслеживание</b> или 🔍 посмотрите, где места есть сейчас 👇"),
     "b_quick": ("🔍 Hozir qidirish", "🔍 Поиск сейчас"),
     "b_new": ("➕ Yangi kuzatuv", "➕ Новое отслеживание"),
     "b_checkall": ("🔄 Hammasini tekshirish", "🔄 Проверить все"),
