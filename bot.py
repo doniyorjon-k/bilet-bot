@@ -66,7 +66,8 @@ BUS_REGIONS = [
     ("Navoiy", "b1712"), ("Qashqadaryo", "b1710"), ("Surxondaryo", "b1722"), ("Jizzax", "b1708"),
     ("Sirdaryo", "b1724"), ("Xorazm", "b1733"), ("Qoraqalpog'iston", "b1735"),
 ]
-BUS_TTL = max(5, int(os.environ.get("BUS_TTL", "10")))  # bir yo'nalish+sana ko'pi bilan shuncha soniyada bir marta
+BUS_TTL = max(3, int(os.environ.get("BUS_TTL", "5")))  # bir yo'nalish+sana ko'pi bilan shuncha soniyada bir marta
+BUS_PAUSE = 1.0      # avtobus tsikllari orasidagi tanaffus (sahifaning o'zi ~6-8 s oladi)
 BUS_GAP = 1.5        # sahifa yuklashlar orasidagi eng kam pauza (sayt uchun)
 BUS_KEEP = 1800      # javobdan vaqtincha tushib qolgan reysni shuncha soniya eslab turamiz
 BUS_IDLE = 600       # avtobus so'rovi bo'lmasa, brauzer shuncha soniyadan keyin yopiladi
@@ -835,7 +836,7 @@ TXT = {
              "<b>✈️ Samolyot</b> — shahar tanlashda ✈️ ni bosing: Silk Avia reyslari. Arzonroq tarif "
              "ochilsa yoki narx tushsa xabar keladi; sayt har 2 daqiqada tekshiriladi.\n\n"
              "<b>🚌 Avtobus</b> — shahar tanlashda 🚌 ni bosing: avtoticket.uz reyslari (viloyatlar bo'yicha). "
-             "Reysda bo'sh joy paydo bo'lishi bilan xabar keladi; sayt har 10–20 soniyada tekshiriladi.\n\n"
+             "Reysda bo'sh joy paydo bo'lishi bilan xabar keladi; sayt taxminan har 10 soniyada tekshiriladi.\n\n"
              "Bilet sotib olish va to'lov saytning o'zida qilinadi — bot faqat xabar beradi.",
              "❓ <b>Как работает бот</b>\n\n"
              "1. <b>➕ Новое отслеживание</b> — выберите 🚆 Поезд, ✈️ Самолёт или 🚌 Автобус, откуда, куда и дату(ы).\n"
@@ -853,7 +854,7 @@ TXT = {
              "<b>✈️ Самолёт</b> — при выборе города нажмите ✈️: рейсы Silk Avia. Сообщу, если откроется "
              "более дешёвый тариф или цена снизится; сайт проверяется каждые 2 минуты.\n\n"
              "<b>🚌 Автобус</b> — при выборе города нажмите 🚌: рейсы avtoticket.uz (по областям). "
-             "Сообщу, как только в рейсе появятся места; сайт проверяется каждые 10–20 секунд.\n\n"
+             "Сообщу, как только в рейсе появятся места; сайт проверяется примерно каждые 10 секунд.\n\n"
              "Покупка и оплата билета — на самом сайте, бот только уведомляет."),
     # tezkor qidiruv
     "q_date": ("🔍 <b>{r}</b>\nQaysi sanaga qidiray?", "🔍 <b>{r}</b>\nНа какую дату искать?"),
@@ -1329,6 +1330,7 @@ class Bot:
         self.block_mid = None  # adminga "sayt blokladi" xabari
         self.started = time.time()
         self.last_cycle = (0, 0.0)  # (so'rovlar soni, soniya)
+        self.last_bus = (0, 0.0)    # avtobus tsikli
         self.hits = {}         # oddiy spam himoyasi
         self.tg_alive = time.time()  # Telegram tsikli oxirgi marta aylangan payt
         self.hc_last = 0
@@ -1760,6 +1762,7 @@ class Bot:
             f"🌐 Saytga so'rovlar: bugun {day.get('rq', 0)}, jami {tot.get('rq', 0)}",
             f"🚫 Sayt bloklashi (429): bugun {day.get('bl', 0)}, jami {tot.get('bl', 0)}",
             f"⏱ So'nggi aylanish: {n} so'rov, {secs:.1f} s",
+            f"🚌 Avtobus aylanishi: {self.last_bus[0]} sahifa, {self.last_bus[1]:.1f} s",
             f"🤖 Shu nusxa ishlayapti: {up // 3600} soat {up % 3600 // 60} daqiqa",
         ]
         if top:
@@ -2360,14 +2363,18 @@ class Bot:
         except Exception as e:
             log("tugash xabari yuborilmadi:", uid, e)
 
-    def check_all(self):
+    def check_all(self, kinds=None, prune=True):
+        """Kuzatuvlarni tekshiradi. kinds — faqat shu transport turlari (None — hammasi).
+        Qaytaradi: bajarilmagan so'rovlar soni."""
         st = self.store
-        for w in st.prune():
-            if w.get("m"):
-                self.tg.delete(w["u"], [w["m"]])
-            self.expired(w)
+        if prune:
+            for w in st.prune():
+                if w.get("m"):
+                    self.tg.delete(w["u"], [w["m"]])
+                self.expired(w)
         with st.lock:
-            watches = [w for w in st.watches if not st.user(w["u"]).get("blk")]
+            watches = [w for w in st.watches if not st.user(w["u"]).get("blk")
+                       and (kinds is None or kind(w["f"]) in kinds)]
         # bir xil yo'nalish+sana uchun bitta so'rov — hamma foydalanuvchiga umumiy
         queries = []
         for w in watches:
@@ -2401,7 +2408,10 @@ class Bot:
                 sent += 1
                 time.sleep(random.uniform(0.4, 1.2))
         sent += self.bus.calls - bus_calls
-        self.last_cycle = (sent, time.time() - t0)
+        if kinds is None or "rail" in kinds:
+            self.last_cycle = (sent, time.time() - t0)
+        else:
+            self.last_bus = (sent, time.time() - t0)
         st.bump("rq", sent)
 
         def fetch(f, t, dd):
@@ -2422,6 +2432,7 @@ class Bot:
                 changed |= self.process(w, cur)
         if changed:
             st.save()
+        return sum(1 for r in results.values() if r is None)
 
     def process(self, w, cur):
         """Bitta kuzatuv uchun yangi holatni solishtiradi va kerak bo'lsa xabar yuboradi."""
@@ -2537,7 +2548,7 @@ class Bot:
         while not stop.is_set():
             delay = random.choice(CHECK_INTERVALS) + random.uniform(-1, 1)
             try:
-                self.check_all()
+                self.check_all(kinds=("rail", "air"))
                 if self.backoff and self.block_mid:
                     try:
                         self.tg.edit(self.admin, self.block_mid,
@@ -2568,6 +2579,26 @@ class Bot:
             while not stop.is_set() and time.time() < end:
                 self.heartbeat()
                 stop.wait(min(60, max(0, end - time.time())))
+
+    def bus_loop(self, stop):
+        """Avtobus kuzatuvlari — alohida, uzluksiz tsikl: sahifa yuklanishi bilan (~6-8 s) keyingisi.
+        Poyezd tsikli (10-20 s tanaffus) avtobusni kutmaydi, avtobus ham poyezdni kutmaydi."""
+        while not stop.is_set():
+            with self.store.lock:
+                has = any(is_bus(w["f"]) for w in self.store.watches)
+            if not has:
+                stop.wait(5)
+                continue
+            wait = BUS_PAUSE
+            try:
+                if self.check_all(kinds=("bus",), prune=False):
+                    wait = 10  # sayt javob bermadi — biroz kutamiz, jurnalni to'ldirmaymiz
+            except Exception as e:
+                log("avtobus tsikli xato:", repr(e))
+                wait = 10
+            if self.bus.cool > time.time():
+                wait = max(wait, self.bus.cool - time.time())
+            stop.wait(wait)
 
     def heartbeat(self):
         """Tekshiruv ham, Telegram tsikli ham ishlayotgan bo'lsa — "tirikman" signali."""
@@ -2731,6 +2762,7 @@ def main():
 
     stop = threading.Event()
     threading.Thread(target=bot.checker_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=bot.bus_loop, args=(stop,), daemon=True).start()
     if BILLING_SUB:
         threading.Thread(target=Billing(BILLING_SUB, tg, admin).loop, args=(stop,), daemon=True).start()
 

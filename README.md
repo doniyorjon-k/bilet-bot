@@ -114,8 +114,9 @@ maks. narx, kamida N joy. Xabarlar:
 Qanday ishlaydi: serverda ekransiz brauzer (Playwright + Chromium) saytning qidiruv sahifasini
 oddiy mehmon kabi ochadi va sahifa o'zi yuklagan reyslar ro'yxatidan bo'sh joylar sonini o'qiydi
 (`o'rindiqlar − sotilgan`). Bitta sahifa 3 kunlik reyslarni olib keladi. Har bir yo'nalish+sana
-taxminan 10–20 soniyada bir marta tekshiriladi (`BUS_TTL`, standart 10 s); sahifalar navbat bilan,
-bittadan ochiladi, oralarida pauza bor. Sayt 403/429 qaytarsa, 5 daqiqa so'rov yuborilmaydi.
+alohida uzluksiz tsiklda tekshiriladi: sahifa yuklanishi bilan (~6–8 s) keyingisi, ya'ni bitta
+yo'nalish taxminan har 8–10 soniyada (`BUS_TTL`, standart 5 s). Poyezd tsikli avtobusni kutmaydi.
+Sahifalar navbat bilan, bittadan ochiladi, oralarida pauza bor. Sayt 403/429 qaytarsa, 5 daqiqa so'rov yuborilmaydi.
 Boshqa tashuvchilar (All Comfort, SamBus, NavoBus...) reyslari sayt javobida goh bor, goh yo'q
 bo'ladi — shuning uchun birinchi marta ko'ringan reys haqida xabar yuborilmaydi, faqat avval
 to'la deb ko'rilgan reysda joy chiqsa xabar keladi. 🛒 tugmasi avtoticket.uz da shu sana
