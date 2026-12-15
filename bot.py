@@ -1246,6 +1246,16 @@ def nm(name, lg="uz"):
 
 
 # ================================================================ holat
+EV_MAX = int(os.environ.get("EV_MAX", "2500"))   # jurnalda saqlanadigan yozuvlar
+FB_MAX = 1000                                      # takliflar qutisi
+EV_TEXT = 900                                      # bitta yozuvdagi matn uzunligi
+
+
+def plain(text):
+    """Telegram HTML matnidan oddiy matn."""
+    return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
+
+
 def iso_now():
     return (datetime.utcnow() + timedelta(hours=5)).strftime("%Y-%m-%d %H:%M")
 
@@ -1264,6 +1274,9 @@ class Store:
         self.next_id = 1
         self.users = {}
         self.stats = {"tot": {}, "days": {}}
+        self.ev = []           # jurnal: [{"i", "t", "k": tur, "u": foydalanuvchi, ...}], oxirgi EV_MAX tasi
+        self.fbs = []          # takliflar/muammolar qutisi: [{"i", "t", "u", "x": matn, "a": [javoblar], "ok": hal qilingan}]
+        self.ev_n = 0
         self.lock = threading.RLock()
         self.wlock = threading.Lock()
         self.load()
@@ -1295,6 +1308,9 @@ class Store:
         self.stats = data.get("stats") or {}
         self.stats.setdefault("tot", {})
         self.stats.setdefault("days", {})
+        self.ev = data.get("ev") or []
+        self.fbs = data.get("fbs") or []
+        self.ev_n = max([data.get("evn", 0)] + [e["i"] for e in self.ev] + [f["i"] for f in self.fbs])
         log(f"holat yuklandi: {len(self.users)} foydalanuvchi, {len(self.watches)} kuzatuv")
 
     def save(self):
@@ -1302,8 +1318,11 @@ class Store:
             for u in self.users.values():
                 u["ui"] = u["ui"][-60:]
                 u["k"] = u["k"][-300:]
+            del self.ev[:-EV_MAX]
+            del self.fbs[:-FB_MAX]
             text = json.dumps({"v": 2, "n": self.next_id, "users": self.users,
-                               "w": self.watches, "stats": self.stats},
+                               "w": self.watches, "stats": self.stats,
+                               "ev": self.ev, "fbs": self.fbs, "evn": self.ev_n},
                               ensure_ascii=False, separators=(",", ":"))
         with self.wlock:  # bir nechta oqim bir vaqtda yozmasin
             os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
@@ -1319,7 +1338,23 @@ class Store:
                 u = self.users[str(uid)] = {"ui": [], "k": [], "nt": 0, "name": "", "un": "",
                                             "since": iso_now(), "last": iso_now()}
                 self.bump("nu")
+                self.event("join", int(uid))
             return u
+
+    def event(self, k, uid=None, **kw):
+        """Jurnalga yozuv. x — matn (HTML teglarisiz, qisqartirilgan)."""
+        with self.lock:
+            self.ev_n += 1
+            e = {"i": self.ev_n, "t": iso_now(), "k": k}
+            if uid is not None:
+                e["u"] = uid
+            if "x" in kw:
+                kw["x"] = plain(kw["x"])[:EV_TEXT]
+            e.update(kw)
+            self.ev.append(e)
+            if len(self.ev) > EV_MAX + 200:
+                del self.ev[:-EV_MAX]
+            return e
 
     def bump(self, field, n=1):
         with self.lock:
@@ -1503,6 +1538,8 @@ class Bot:
                 except RuntimeError as e2:
                     e = e2
             if any(x in str(e) for x in ("blocked", "deactivated", "chat not found")):
+                if not u.get("blk"):
+                    self.store.event("blk", uid)
                 u["blk"] = 1
                 log("foydalanuvchi botni bloklagan:", uid)
                 return None
@@ -1520,7 +1557,8 @@ class Bot:
         u["name"] = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x)
         u["un"] = frm.get("username") or ""
         u["last"] = iso_now()
-        u.pop("blk", None)
+        if u.pop("blk", None):
+            self.store.event("unblk", uid)
         if self.me_id and u.get("bt") != self.me_id:
             if u.get("bt") or self.old_tg:
                 # boshqa botdan ko'chib kelgan: eski chatdagi xabar raqamlari bu yerda yaroqsiz
@@ -1652,6 +1690,7 @@ class Bot:
         if not ref or u.get("refok") or str(ref) not in self.store.users or ref == uid:
             return
         u["refok"] = 1
+        self.store.event("ref", ref, f=uid)
         r = self.store.user(ref)
         r["fr"] = r.get("fr", 0) + 1
         r["frt"] = r.get("frt", 0) + 1
@@ -1676,6 +1715,7 @@ class Bot:
             u.pop("prs", None)
             u.pop("pre", None)
             self.store.bump("frx")
+            self.store.event("frx", uid, d=days, n=need)
         self.store.save()
         return self.main_menu(uid, T(lg, "fr_got", days=days, d=self.prem_until(uid, lg)) + "\n\n")
 
@@ -1714,6 +1754,7 @@ class Bot:
                                             "c": sp.get("telegram_payment_charge_id", "")})
             self.store.bump("pay")
             self.store.bump("st", stars)
+            self.store.event("pay", uid, s=stars, d=days, p=plan)
         self.store.save()
         lg = self.lg(uid)
         log("TO'LOV:", uid, plan, stars, "yulduz")
@@ -1745,6 +1786,7 @@ class Bot:
                     self.send_note(uid, T(lg, "prem_soon", d=self.prem_until(uid, lg)), kb)
                 elif pr <= now and u.get("pre") != pr:
                     u["pre"] = pr
+                    self.store.event("pexp", uid)
                     if self.store.mine(uid):
                         self.send_note(uid, T(lg, "prem_end", n=FREE_WATCHES, d=FREE_DAYS), kb)
             except Exception as e:
@@ -1767,7 +1809,7 @@ class Bot:
         log("premium sovg'a:", n, "foydalanuvchiga", GIFT_DAYS, "kun")
         return n
 
-    def admin_cmd(self, text):
+    def admin_cmd(self, text, by="bot"):
         """/premium <id> <kun> — Premium berish (0 — olib qo'yish); /refund <id> — oxirgi to'lovni qaytarish."""
         parts = text.split()
         try:
@@ -1786,10 +1828,13 @@ class Bot:
                 u["pr"] = (max(time.time(), u.get("pr") or 0) + days * 86400) if days > 0 else 0
                 u.pop("prs", None)
                 u.pop("pre", None)
+                self.store.event("prem", uid, d=days, by=by)
             self.store.save()
             return (f"✅ {uid}: Premium {self.prem_until(uid, 'uz')} gacha" if days > 0
                     else f"✅ {uid}: Premium olib qo'yildi")
         pays = [x for x in u.get("pay") or [] if x.get("c") and not x.get("r")]
+        if len(parts) > 2:  # aniq to'lov: /refund <id> <charge_id>
+            pays = [x for x in pays if x["c"] == parts[2]]
         if not pays:
             return f"{uid}: qaytariladigan to'lov yo'q"
         last = pays[-1]
@@ -1799,9 +1844,11 @@ class Bot:
             return f"⚠️ Qaytarib bo'lmadi: {html.escape(str(e))}"
         with self.store.lock:
             last["r"] = 1
+            last["rt"] = iso_now()
             days = PLANS.get(last.get("p"), (0, 0))[0]
             u["pr"] = max(0, (u.get("pr") or 0) - days * 86400)
             self.store.bump("st", -int(last.get("s") or 0))
+            self.store.event("rfd", uid, s=int(last.get("s") or 0), d=days, by=by)
         self.store.save()
         return f"↩️ {uid}: {last.get('s')} ⭐ qaytarildi, Premium {days} kunga qisqardi"
 
@@ -2258,12 +2305,14 @@ class Bot:
             fb["n"] += 1
             u["fb"] = fb
             self.store.bump("fb")
+            with self.store.lock:
+                e = self.store.event("fb", uid, x=text)
+                self.store.fbs.append({"i": e["i"], "t": e["t"], "u": uid, "x": plain(text)[:3500], "a": [], "ok": 0})
             self.send_note(self.admin, f"💬 <b>Taklif / muammo</b>\nKimdan: {self.who(uid)}\n\n{body}",
                            [[btn("↩️ Javob yozish", f"reply:{uid}", "primary")]])
             self.send_ui(uid, *self.main_menu(uid, T(lg, "fb_sent")))
         elif m == "reply" and uid == self.admin:
-            to = mode["to"]
-            ok = self.send_note(to, T(self.lg(to), "admin_reply", t=body))
+            ok = self.reply_to(mode["to"], text)
             note = "✅ Javob yuborildi.\n\n" if ok else "⚠️ Yuborilmadi: foydalanuvchi botni bloklagan.\n\n"
             self.send_ui(uid, *self.main_menu(uid, note))
         elif m == "bc" and uid == self.admin:
@@ -2273,6 +2322,20 @@ class Bot:
                               f"<i>{n} ta foydalanuvchiga yuboriladi.</i>",
                          [[btn(f"✅ Yuborish ({n} kishiga)", "bc_send", "success")],
                           [btn("✏️ Qayta yozish", "bc"), btn("❌ Bekor qilish", "bc_x", "danger")]])
+
+    def reply_to(self, to, text, fb_id=None, by="bot"):
+        """Admin foydalanuvchiga yozadi (taklifga javob yoki oddiy xabar). Javob takliflar qutisiga ham yoziladi."""
+        ok = bool(self.send_note(to, T(self.lg(to), "admin_reply", t=html.escape(text[:3500]))))
+        with self.store.lock:
+            self.store.event("rep", to, x=text, ok=int(ok), by=by)
+            if ok:
+                open_fb = [f for f in self.store.fbs if f["u"] == to and (fb_id is None and not f["ok"] or f["i"] == fb_id)]
+                if open_fb:
+                    f = open_fb[-1] if fb_id is None else open_fb[0]
+                    f["a"].append({"t": iso_now(), "x": plain(text)[:3500]})
+                    f["ok"] = 1
+        self.store.save()
+        return ok
 
     def broadcast(self, text):
         sent = fail = 0
@@ -2291,6 +2354,7 @@ class Bot:
                     fail += 1
                     log("e'lon yuborilmadi:", uid, e)
                 time.sleep(0.07)  # Telegram cheklovi: sekundiga ~30 xabar
+            self.store.event("bc", x=text, n=sent, f=fail)
             self.store.save()
             log(f"e'lon: {sent} ta yuborildi, {fail} ta yo'q")
             self.send_ui(self.admin, *self.main_menu(
@@ -2526,6 +2590,7 @@ class Bot:
                 if w.get("m") and w["m"] != mid:
                     self.tg.delete(uid, [w["m"]])
                 st.remove(w["i"])
+                st.event("wdel", uid, w=w["i"], r=watch_title(w), by="user")
                 note = T(lg, "stopped", w=watch_title(w, lg))
             self.show(uid, here, self.main_menu(uid, note))
             return
@@ -2782,6 +2847,7 @@ class Bot:
                 self.show(uid, mid, self.limit_screen(uid))
                 return
             w = st.add(dict(fields, u=uid, s={}, lw=[], b=0))
+            st.event("wadd", uid, w=w["i"], r=watch_title(w))
             self.bump_fav(uid, w["f"], w["t"])
             head = T(lg, "started")
         cur, err = self.refresh_watch(w)
@@ -2833,6 +2899,7 @@ class Bot:
         """Kuzatuv sanalari o'tib ketdi: foydalanuvchiga xabar va yangi sanaga qo'yish taklifi."""
         uid = w["u"]
         u = self.store.user(uid)
+        self.store.event("wexp", uid, w=w["i"], r=watch_title(w))
         if u.get("blk"):
             return
         lg = self.lg(uid)
@@ -3014,6 +3081,7 @@ class Bot:
             text = (T(lg, "drop") + "\n\n" + route + "\n\n"
                     + "\n\n".join(offer_text(o, lg) for o in drops[:6]))
             if self.send_note(uid, text, buy_buttons(drops, 1, lg) + stop_kb):
+                self.store.event("nt", uid, w=w["i"], r=watch_title(w), x=text, s="drop")
                 self.store.bump("nt")
                 self.store.user(uid)["nt"] = self.store.user(uid).get("nt", 0) + 1
             changed = True
@@ -3034,6 +3102,7 @@ class Bot:
                 kb = buy_buttons(fresh, 4, lg)
             if self.send_note(uid, text, kb + stop_kb):
                 st = self.store
+                st.event("nt", uid, w=w["i"], r=watch_title(w), x=text)
                 st.bump("nt")
                 st.user(uid)["nt"] = st.user(uid).get("nt", 0) + 1
             changed = True
@@ -3042,6 +3111,7 @@ class Bot:
             text = (T(lg, "low") + "\n\n" + route + "\n\n"
                     + "\n\n".join(offer_text(o, lg) for o in lows[:6]))
             if self.send_note(uid, text, buy_buttons(lows, 4, lg) + stop_kb):
+                self.store.event("lw", uid, w=w["i"], r=watch_title(w), x=text)
                 self.store.bump("lw")
             changed = True
         return changed
@@ -3292,6 +3362,10 @@ class AdminWeb:
             days = {d: dict(v) for d, v in st.stats["days"].items()}
             tot = dict(st.stats["tot"])
             acts = {w["i"]: b.active(w) for w in st.watches}
+            fbs = [dict(f, a=list(f["a"])) for f in st.fbs]
+            evc = {}
+            for e in st.ev:
+                evc[e["k"]] = evc.get(e["k"], 0) + 1
         users, pays = [], []
         for k, u in users_raw.items():
             uid = int(k)
@@ -3302,14 +3376,16 @@ class AdminWeb:
                 "since": u.get("since") or "", "last": u.get("last") or "", "blk": bool(u.get("blk")),
                 "admin": uid == b.admin, "pr": u.get("pr") or 0, "prem": uid == b.admin or (u.get("pr") or 0) > now,
                 "gift": bool(u.get("gift")), "w": len(mine), "nt": u.get("nt", 0),
-                "fr": u.get("fr", 0), "frt": u.get("frt", 0), "ref": u.get("ref") or 0,
+                "fr": u.get("fr", 0), "frt": u.get("frt", 0), "ref": u.get("ref") or 0, "refok": bool(u.get("refok")),
+                "fbn": sum(1 for f in fbs if f["u"] == uid), "fbo": sum(1 for f in fbs if f["u"] == uid and not f["ok"]),
                 "paid": sum(int(x.get("s") or 0) for x in up if not x.get("r")), "npay": len(up),
                 "kinds": sorted({kind(w["f"]) for w in mine}),
             })
             for x in up:
                 pays.append({"uid": uid, "name": u.get("name") or "", "un": u.get("un") or "", "t": x.get("t"),
                              "plan": x.get("p"), "days": PLANS.get(x.get("p"), (0, 0))[0],
-                             "stars": int(x.get("s") or 0), "refunded": bool(x.get("r"))})
+                             "stars": int(x.get("s") or 0), "refunded": bool(x.get("r")), "rt": x.get("rt") or "",
+                             "c": x.get("c") or ""})
         pays.sort(key=lambda x: x["t"] or "", reverse=True)
         names = {int(k): v.get("name") or "" for k, v in users_raw.items()}
         watches = []
@@ -3350,6 +3426,7 @@ class AdminWeb:
         return {
             "now": now_str(), "bot": b.me, "rev": rev, "uptime": int(now - b.started),
             "tot": tot, "series": series, "users": users, "watches": watches, "pays": pays,
+            "fbs": fbs[::-1], "evc": evc, "bc_busy": bool(b.bc_busy),
             "plans": {k: {"days": v[0], "stars": v[1], "friends": FRIEND_PLANS.get(k)} for k, v in PLANS.items()},
             "limits": {"free_w": FREE_WATCHES, "free_d": FREE_DAYS, "prem_w": PREM_WATCHES, "prem_d": PREM_DAYS},
             "cycle": {"rail_n": b.last_cycle[0], "rail_s": round(b.last_cycle[1], 1),
@@ -3359,17 +3436,87 @@ class AdminWeb:
             "mem": mem,
         }
 
+    def events(self, req):
+        """Jurnal: eng yangisidan boshlab. before — shu id dan eskilari; kinds — turlar; uid; q — matn qidiruvi."""
+        before, uid, q = req.get("before"), req.get("uid"), str(req.get("q") or "").strip().lower()[:100]
+        kinds = req.get("kinds")
+        kinds = set(kinds) if isinstance(kinds, list) and all(isinstance(k, str) for k in kinds) else None
+        st = self.bot.store
+        with st.lock:
+            evs = list(st.ev)
+            names = {k: (v.get("name") or "", v.get("un") or "") for k, v in st.users.items()}
+        out = []
+        for e in reversed(evs):
+            if isinstance(before, int) and e["i"] >= before:
+                continue
+            if kinds and e["k"] not in kinds:
+                continue
+            if isinstance(uid, int) and e.get("u") != uid and e.get("f") != uid:
+                continue
+            nm_, un_ = names.get(str(e.get("u")), ("", ""))
+            if q and not any(q in str(v).lower() for v in (e.get("x"), e.get("r"), nm_, un_, e.get("u"))):
+                continue
+            out.append(dict(e, name=nm_, un=un_))
+            if len(out) >= 150:
+                break
+        return {"ev": out, "more": len(out) >= 150}
+
     def action(self, req):
+        b, st = self.bot, self.bot.store
         act, uid = req.get("act"), req.get("uid")
-        if not isinstance(uid, int) or str(uid) not in self.bot.store.users:
+        text = req.get("text")
+        if act == "bc":
+            if not isinstance(text, str) or not text.strip() or len(text) > 3500:
+                return {"ok": False, "msg": "Matn bo'sh yoki juda uzun"}
+            if b.bc_busy:
+                return {"ok": False, "msg": "Oldingi e'lon hali yuborilmoqda"}
+            b.bc_busy = True
+            threading.Thread(target=b.broadcast, args=(html.escape(text.strip()),), daemon=True).start()
+            log("mini app amal: e'lon boshlandi")
+            n = sum(1 for u in st.users.values() if not u.get("blk"))
+            return {"ok": True, "msg": f"📣 E'lon {n} ta foydalanuvchiga yuborilmoqda. Tugagach botda xabar keladi."}
+        if act == "fbdone":
+            fid = req.get("id")
+            with st.lock:
+                f = next((f for f in st.fbs if f["i"] == fid), None)
+                if not f:
+                    return {"ok": False, "msg": "Taklif topilmadi"}
+                f["ok"] = 0 if f["ok"] else 1
+            st.save()
+            return {"ok": True, "msg": "✅ Hal qilindi" if f["ok"] else "↩️ Qayta ochildi"}
+        if act == "wdel":
+            wid = req.get("wid")
+            w = st.get(wid) if isinstance(wid, int) else None
+            if not w:
+                return {"ok": False, "msg": "Kuzatuv topilmadi"}
+            if w.get("m"):
+                try:
+                    b.tg.delete(w["u"], [w["m"]])
+                except Exception:
+                    pass
+            st.remove(wid)
+            st.event("wdel", w["u"], w=wid, r=watch_title(w), by="admin")
+            st.save()
+            log("mini app amal: kuzatuv o'chirildi", wid)
+            return {"ok": True, "msg": f"🗑 O'chirildi: {watch_title(w)}"}
+        if not isinstance(uid, int) or str(uid) not in st.users:
             return {"ok": False, "msg": "Foydalanuvchi topilmadi"}
         if act == "premium":
             days = req.get("days")
             if not isinstance(days, int) or not -1 < days <= 3650:
                 return {"ok": False, "msg": "Kun noto'g'ri"}
-            msg = self.bot.admin_cmd(f"/premium {uid} {days}")
+            msg = b.admin_cmd(f"/premium {uid} {days}", by="app")
         elif act == "refund":
-            msg = self.bot.admin_cmd(f"/refund {uid}")
+            c = req.get("c")
+            if c is not None and (not isinstance(c, str) or not re.fullmatch(r"[\w.:-]{1,200}", c)):
+                return {"ok": False, "msg": "To'lov noto'g'ri"}
+            msg = b.admin_cmd(f"/refund {uid}" + (f" {c}" if c else ""), by="app")
+        elif act == "msg":
+            if not isinstance(text, str) or not text.strip() or len(text) > 3500:
+                return {"ok": False, "msg": "Matn bo'sh yoki juda uzun"}
+            fid = req.get("fb")
+            ok = b.reply_to(uid, text.strip(), fb_id=fid if isinstance(fid, int) else None, by="app")
+            msg = "✅ Yuborildi" if ok else "⚠️ Yuborilmadi: foydalanuvchi botni bloklagan"
         else:
             return {"ok": False, "msg": "Noma'lum amal"}
         log("mini app amal:", act, uid, req.get("days", ""), "->", re.sub(r"<[^>]+>", "", msg))
@@ -3425,7 +3572,7 @@ class AdminWeb:
             def do_POST(self):
                 r = self.route()
                 ip = self.ip()
-                if r not in ("api/stats", "api/action"):
+                if r not in ("api/stats", "api/action", "api/events"):
                     return self.send(404, b"not found")
                 if web.blocked(ip):
                     return self.send(429, b"too many")
@@ -3446,7 +3593,8 @@ class AdminWeb:
                     web.failed(ip, "imzo")
                     return self.send(403, b"forbidden")
                 try:
-                    out = web.stats() if r == "api/stats" else web.action(req)
+                    out = (web.stats() if r == "api/stats" else web.events(req) if r == "api/events"
+                           else web.action(req))
                 except Exception as e:
                     log("mini app xato:", repr(e))
                     return self.send(500, b"error")

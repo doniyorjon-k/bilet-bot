@@ -4,7 +4,20 @@
   "use strict";
   const TG = window.Telegram && window.Telegram.WebApp;
   const KIND = { rail: ["🚆 Poyezd", "var(--series-1)"], air: ["✈️ Samolyot", "var(--series-2)"], bus: ["🚌 Avtobus", "var(--series-3)"] };
-  const S = { data: null, tab: "home", range: 30, uq: "", uf: "all", wf: "all", busy: false };
+  const S = { data: null, tab: "home", range: 30, uq: "", uf: "all", wf: "all", busy: false,
+    mt: "inbox", lg: "all", lq: "", log: [], logMore: false, logBusy: false, bcText: "" };
+  // Jurnal yozuvlari: belgi, nom
+  const EV = {
+    join: ["👋", "Yangi foydalanuvchi"], nt: ["🎉", "Bilet xabari yuborildi"], lw: ["⚠️", "\"Joy kam qoldi\" xabari"],
+    fb: ["💬", "Taklif / muammo keldi"], rep: ["↩️", "Admin javobi yuborildi"], bc: ["📣", "E'lon yuborildi"],
+    wadd: ["➕", "Kuzatuv qo'shildi"], wdel: ["🗑", "Kuzatuv o'chirildi"], wexp: ["⌛", "Kuzatuv muddati tugadi"],
+    pay: ["⭐", "To'lov"], rfd: ["💸", "To'lov qaytarildi (refund)"], prem: ["💎", "Premium (admin)"],
+    frx: ["🎁", "Do'stlar evaziga Premium"], ref: ["🤝", "Do'st taklif qildi"], pexp: ["⏳", "Premium tugadi"],
+    blk: ["🚫", "Botni blokladi"], unblk: ["✅", "Botga qaytdi"],
+  };
+  const EVG = [["all", "Hammasi"], ["tk", "🎉 Bilet xabarlari", ["nt", "lw"]], ["ms", "💬 Xabarlar", ["fb", "rep", "bc"]],
+    ["mo", "⭐ To'lov / Premium", ["pay", "rfd", "prem", "frx", "pexp"]], ["rf", "🤝 Takliflar", ["ref", "frx"]],
+    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
   const $ = (id) => document.getElementById(id);
 
   // ---------- DOM yordamchilari (faqat textContent)
@@ -72,7 +85,10 @@
     try {
       S.data = await api("api/stats");
       $("sub").textContent = `@${S.data.bot} · ${S.data.now}`;
+      const open = S.data.fbs.filter((f) => !f.ok).length;
+      $("fbcnt").hidden = !open; $("fbcnt").textContent = open;
       render();
+      if (S.tab === "log" || (S.tab === "msgs" && S.mt === "sent")) loadLog(true);
     } catch (e) {
       if (e.message === "denied") return denied();
       $("sub").textContent = "⚠️ " + e.message;
@@ -157,7 +173,10 @@
         tile("🔎 Kuzatuvlar", fmt(D.watches.length), `${D.watches.filter((w) => w.paused).length} ta ⏸`),
         tile("💎 Premium", fmt(prem), `${users.filter((u) => u.gift).length} ta sovg'a olgan`),
         tile("⭐ Tushum", fmt(D.tot.st || 0), `${S.range} kunda: ${fmt(sum(pts, "st"))} ⭐`),
-        tile("🎉 Bilet xabarlari", fmt(D.tot.nt || 0), `${S.range} kunda: ${fmt(sum(pts, "nt"))}`)),
+        tile("🎉 Bilet xabarlari", fmt(D.tot.nt || 0), `${S.range} kunda: ${fmt(sum(pts, "nt"))}`),
+        tile("💬 Takliflar / muammolar", fmt(D.fbs.length), `${D.fbs.filter((f) => !f.ok).length} tasi javobsiz`),
+        tile("🤝 Do'st orqali kelgan", fmt(D.users.filter((u) => u.ref).length), `${D.users.filter((u) => u.refok).length} tasi hisoblangan`)),
+      inviters(),
       card("Yangi foydalanuvchilar", `Kunlik · ${S.range} kunda jami ${fmt(sum(pts, "nu"))}`, barChart(pts, "nu", { label: "Yangi" })),
       card("🎉 Bilet xabarlari (joy chiqdi)", `Kunlik · jami ${fmt(sum(pts, "nt"))}; "joy kam qoldi": ${fmt(sum(pts, "lw"))}`, barChart(pts, "nt", { label: "Xabarlar" })),
       card("⭐ Tushum (Stars)", `Kunlik · ${fmt(sum(pts, "pay"))} ta to'lov`, barChart(pts, "st", { label: "Tushum", unit: " ⭐" })),
@@ -170,6 +189,20 @@
         top.length ? h("div", { class: "legend" }, ["rail", "air", "bus"].map((k) => h("span", {}, h("i", { style: `background:${KIND[k][1]}` }), KIND[k][0]))) : null),
       card("Barcha kunlik raqamlar", null, table(pts, [["nu", "Yangi"], ["nt", "Xabar"], ["qs", "Qidiruv"], ["rq", "So'rov"], ["pay", "To'lov"], ["st", "⭐"], ["ref", "Taklif"]])),
     ];
+  }
+
+  // Kim kimni taklif qilgan
+  function inviters() {
+    const D = S.data, by = {};
+    D.users.filter((u) => u.ref).forEach((u) => { (by[u.ref] = by[u.ref] || []).push(u); });
+    const rows = Object.entries(by).map(([id, xs]) => ({ u: D.users.find((x) => x.id === +id), xs })).filter((r) => r.u)
+      .sort((a, b) => b.xs.length - a.xs.length);
+    return card("🤝 Do'st taklif qilganlar", rows.length ? `${rows.length} kishi · jami ${fmt(rows.reduce((a, r) => a + r.xs.length, 0))} ta do'st` : null,
+      rows.length ? h("div", { class: "list" }, rows.slice(0, 15).map((r) => h("div", { class: "item", onclick: () => userSheet(r.u.id) },
+        h("div", { class: "main" }, h("div", { class: "t1" }, uname(r.u)),
+          h("div", { class: "t2" }, r.xs.map(uname).join(", "))),
+        h("div", { class: "r" }, `${r.xs.length} ta`, h("br"), `bo'sh: ${r.u.fr}`))))
+        : h("div", { class: "empty" }, "Hali hech kim do'st taklif qilmagan"));
   }
 
   function users() {
@@ -200,42 +233,188 @@
     const D = S.data, u = D.users.find((x) => x.id === id); if (!u) return;
     const now = Date.now() / 1000, ws = D.watches.filter((w) => w.uid === id), ps = D.pays.filter((p) => p.uid === id);
     const refBy = u.ref ? D.users.find((x) => x.id === u.ref) : null;
-    const kv = (rows) => h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("div", { class: "k" }, k), h("div", { class: "v" }, v)]));
+    const invited = D.users.filter((x) => x.ref === id);
+    const fbs = D.fbs.filter((f) => f.u === id);
     const body = [
       h("h2", {}, uname(u)),
       h("div", { class: "sub" }, (u.un ? "@" + u.un + " · " : "") + "ID " + u.id),
+      h("div", { class: "btns" }, h("button", { class: "btn pri wide", onclick: () => compose(id) }, "✉️ Xabar yozish")),
       h("div", { class: "sec" }, "Ma'lumot"),
       kv([["Holat", u.admin ? "👑 admin" : u.pr > now ? `💎 Premium · ${dt(u.pr)} gacha` : u.pr ? `🆓 Bepul (Premium ${dt(u.pr)} da tugagan)` : "🆓 Bepul"],
         ["Til", (u.lg || "tanlanmagan").toUpperCase()], ["Qo'shilgan", u.since || "—"], ["Oxirgi faollik", `${u.last || "—"} (${ago(u.last)})`],
         ["Kuzatuvlar", String(u.w)], ["Bilet xabarlari", fmt(u.nt)], ["To'lovlar", `${u.npay} ta · ${fmt(u.paid)} ⭐`],
-        ["Taklif qilgan", `${u.frt} ta (ishlatilmagan: ${u.fr})`], ["Kim taklif qilgan", refBy ? uname(refBy) : u.ref ? String(u.ref) : "—"],
+        ["Takliflar / muammolar", `${u.fbn} ta` + (u.fbo ? ` (${u.fbo} javobsiz)` : "")],
+        ["Taklif qilgan do'stlar", `${u.frt} ta (ishlatilmagan: ${u.fr})`], ["Kim taklif qilgan", refBy ? uname(refBy) : u.ref ? String(u.ref) : "—"],
         ["Sovg'a Premium", u.gift ? "ha" : "yo'q"], ["Bloklagan", u.blk ? "ha" : "yo'q"]]),
     ];
     if (!u.admin) {
       body.push(h("div", { class: "sec" }, "💎 Premium boshqaruvi"),
         h("div", { class: "btns" },
           [1, 7, 30].map((d) => h("button", { class: "btn pri", onclick: () => act({ act: "premium", uid: id, days: d }, `${uname(u)} ga ${d} kun Premium berilsinmi?`) }, `+${d} kun`)),
-          u.pr > now ? h("button", { class: "btn dan wide", onclick: () => act({ act: "premium", uid: id, days: 0 }, `${uname(u)} dan Premium olib qo'yilsinmi?`) }, "Premium'ni bekor qilish") : null,
-          ps.some((p) => !p.refunded) ? h("button", { class: "btn dan wide", onclick: () => act({ act: "refund", uid: id }, `${uname(u)} ning oxirgi to'lovi qaytarilsinmi? Yulduzlar unga qaytadi.`) }, "↩️ Oxirgi to'lovni qaytarish (refund)") : null));
+          u.pr > now ? h("button", { class: "btn dan wide", onclick: () => act({ act: "premium", uid: id, days: 0 }, `${uname(u)} dan Premium olib qo'yilsinmi?`) }, "Premium'ni bekor qilish") : null));
     }
-    body.push(h("div", { class: "sec" }, `Kuzatuvlar (${ws.length})`), ws.length ? h("div", { class: "list" }, ws.map(watchRow)) : h("div", { class: "empty" }, "Yo'q"));
-    if (ps.length) body.push(h("div", { class: "sec" }, "To'lovlar"), h("div", { class: "list" }, ps.map(payRow)));
+    if (fbs.length) body.push(h("div", { class: "sec" }, `💬 Takliflari (${fbs.length})`), h("div", {}, fbs.map(fbCard)));
+    body.push(h("div", { class: "sec" }, `Kuzatuvlar (${ws.length})`), ws.length ? h("div", { class: "list" }, ws.map((w) => {
+      const r = watchRow(w); r.addEventListener("click", () => watchSheet(w.id)); return r; })) : h("div", { class: "empty" }, "Yo'q"));
+    if (ps.length) body.push(h("div", { class: "sec" }, "To'lovlar"), h("div", { class: "list" }, ps.map((p) => payRow(p, true))));
+    if (invited.length) body.push(h("div", { class: "sec" }, `🤝 Taklif qilgan do'stlari (${invited.length})`),
+      h("div", { class: "list" }, invited.map((x) => h("div", { class: "item", onclick: () => userSheet(x.id) },
+        h("div", { class: "main" }, h("div", { class: "t1" }, uname(x)), h("div", { class: "t2" }, `qo'shilgan: ${x.since || "—"}`)),
+        h("div", { class: "r" }, x.refok ? h("span", { class: "badge b-good" }, "hisoblangan") : h("span", { class: "badge b-mut" }, "til tanlamagan"))))));
+    const tl = h("div", {}, h("div", { class: "empty" }, "Yuklanmoqda…"));
+    body.push(h("div", { class: "sec" }, "🧾 Faoliyat tarixi"), tl);
     body.push(h("div", { class: "btns" }, h("button", { class: "btn wide", onclick: closeSheet }, "Yopish")));
     openSheet(body);
+    api("api/events", { uid: id }).then((r) => tl.replaceChildren(r.ev.length ? h("div", {}, r.ev.map((e) => evRow(e, true)))
+      : h("div", { class: "empty" }, "Hali yozuv yo'q"))).catch(() => tl.replaceChildren(h("div", { class: "empty" }, "Yuklab bo'lmadi")));
+  }
+  const kv = (rows) => h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("div", { class: "k" }, k), h("div", { class: "v" }, v)]));
+
+  function watchSheet(wid) {
+    const D = S.data, w = D.watches.find((x) => x.id === wid); if (!w) return;
+    const u = D.users.find((x) => x.id === w.uid);
+    openSheet([
+      h("h2", {}, KIND[w.kind][0].split(" ")[0] + " " + w.route),
+      h("div", { class: "sub" }, `Kuzatuv #${w.id}`),
+      kv([["Egasi", u ? uname(u) : String(w.uid)], ["Borish sanalari", w.ds.join(", ")], ["Qaytish", w.rd.join(", ") || "—"],
+        ["Filtrlar", (w.filters || "—").replace(/<[^>]+>/g, "")], ["Tanlangan reyslar", w.tr ? `${w.tr} ta` : "hammasi"],
+        ["Joyli variantlar", `${w.offers} ta · ${fmt(w.seats)} joy`],
+        ["Holat", w.err ? "xato / boshlang'ich" : w.paused ? "⏸ to'xtatilgan (Premium tugagan)" : w.partial ? "⏸ qisman" : "✅ faol"]]),
+      h("div", { class: "btns" },
+        h("button", { class: "btn wide", onclick: () => userSheet(w.uid) }, "👤 Egasining sahifasi"),
+        h("button", { class: "btn dan wide", onclick: () => act({ act: "wdel", wid: w.id }, `"${w.route}" kuzatuvi o'chirilsinmi? Foydalanuvchiga xabar borilmaydi.`, () => userSheet(w.uid)) }, "🗑 Kuzatuvni o'chirish"),
+        h("button", { class: "btn wide", onclick: closeSheet }, "Yopish")),
+    ]);
   }
 
-  function act(req, question) {
+  // Xabar yozish (taklifga javob yoki oddiy xabar)
+  function compose(uid, fb) {
+    const D = S.data, u = D.users.find((x) => x.id === uid); if (!u) return;
+    const ta = h("textarea", { class: "inp", maxlength: "3500", placeholder: "Xabar matni…" });
+    const f = fb ? D.fbs.find((x) => x.i === fb) : null;
+    openSheet([
+      h("h2", {}, f ? "↩️ Javob yozish" : "✉️ Xabar yozish"),
+      h("div", { class: "sub" }, `${uname(u)} ga · u "Bot egasidan javob" sarlavhasi bilan oladi`),
+      f ? h("div", { class: "card" }, h("div", { class: "note" }, `${f.t} · taklifi:`), h("p", { class: "msg" }, f.x)) : null,
+      u.blk ? h("p", { class: "note" }, "⚠️ Bu foydalanuvchi botni bloklagan — xabar yetib bormasligi mumkin.") : null,
+      ta,
+      h("div", { class: "btns" },
+        h("button", { class: "btn pri wide", onclick: () => {
+          const t = ta.value.trim(); if (!t) return alertMsg("Matn yozing");
+          act({ act: "msg", uid, text: t, fb: fb || null }, `${uname(u)} ga xabar yuborilsinmi?`, () => (fb ? (closeSheet(), S.tab = "msgs", render()) : userSheet(uid)));
+        } }, "Yuborish"),
+        h("button", { class: "btn wide", onclick: () => (fb ? closeSheet() : userSheet(uid)) }, "Bekor qilish")),
+    ]);
+    setTimeout(() => ta.focus(), 50);
+  }
+
+  function act(req, question, after) {
     const go = async () => {
       try {
         const r = await api("api/action", req);
         TG && TG.HapticFeedback && TG.HapticFeedback.notificationOccurred(r.ok ? "success" : "error");
         alertMsg(r.msg);
-        await load(); closeSheet(); userSheet(req.uid);
+        await load();
+        if (after) after(); else if (req.uid) { closeSheet(); userSheet(req.uid); }
       } catch (e) { alertMsg(e.message === "denied" ? "Kirish taqiqlangan" : e.message); }
     };
     if (TG && TG.showConfirm) TG.showConfirm(question, (ok) => ok && go()); else if (confirm(question)) go();
   }
   const alertMsg = (m) => (TG && TG.showAlert ? TG.showAlert(m) : alert(m));
+
+  // ---------- xabarlar
+  function fbCard(f) {
+    const D = S.data, u = D.users.find((x) => x.id === f.u);
+    return h("div", { class: "card" },
+      h("div", { class: "ev", style: "padding:0;border:0" },
+        h("div", { class: "bd" }, h("div", { class: "hd" },
+          h("b", { class: "lnk", onclick: () => userSheet(f.u) }, u ? uname(u) : String(f.u)),
+          h("span", { class: "tm" }, f.t)),
+          h("div", { class: "ds" }, (u && u.un ? "@" + u.un + " · " : "") + "ID " + f.u + " · ",
+            f.ok ? h("span", { class: "badge b-good" }, "hal qilingan") : h("span", { class: "badge b-warn" }, "javobsiz")))),
+      h("p", { class: "msg" }, f.x),
+      f.a.map((a) => h("div", { class: "ans" }, h("div", { class: "note" }, `↩️ Javobingiz · ${a.t}`), h("p", { class: "msg" }, a.x))),
+      h("div", { class: "btns", style: "grid-template-columns:1fr 1fr" },
+        h("button", { class: "btn pri", onclick: () => compose(f.u, f.i) }, f.a.length ? "↩️ Yana yozish" : "↩️ Javob yozish"),
+        h("button", { class: "btn", onclick: () => act({ act: "fbdone", id: f.i }, f.ok ? "Qayta ochilsinmi?" : "Hal qilindi deb belgilansinmi?", () => render()) },
+          f.ok ? "Qayta ochish" : "✅ Hal qilindi")));
+  }
+
+  function msgs() {
+    const D = S.data, open = D.fbs.filter((f) => !f.ok);
+    const top = chips([["inbox", `📥 Javobsiz (${open.length})`], ["all", `💬 Barcha takliflar (${D.fbs.length})`], ["sent", "📤 Yuborilganlar"], ["bc", "📣 E'lon yozish"]],
+      S.mt, (v) => { S.mt = v; render(); if (v === "sent") loadLog(true); });
+    top.classList.add("wrap");
+    if (S.mt === "inbox" || S.mt === "all") {
+      const xs = S.mt === "inbox" ? open : D.fbs;
+      return [top, xs.length ? h("div", {}, xs.map(fbCard))
+        : h("div", { class: "empty" }, S.mt === "inbox" ? "✅ Javobsiz taklif yo'q" : "Hali taklif kelmagan (takliflar matni shu yangilanishdan boshlab saqlanadi)")];
+    }
+    if (S.mt === "bc") {
+      const n = D.users.filter((u) => !u.blk).length;
+      const ta = h("textarea", { class: "inp", maxlength: "3500", placeholder: "E'lon matni… (ikkala tilda yozsangiz, hamma tushunadi)" });
+      ta.value = S.bcText; ta.addEventListener("input", () => { S.bcText = ta.value; });
+      return [top, card("📣 Hamma foydalanuvchilarga e'lon", `${n} ta foydalanuvchiga boradi (bloklaganlar tashqari). Sarlavha: "📣 E'lon".`, ta,
+        D.bc_busy ? h("p", { class: "note" }, "⏳ Oldingi e'lon hali yuborilmoqda…") : null,
+        h("div", { class: "btns" }, h("button", { class: "btn pri wide", onclick: () => {
+          const t = ta.value.trim(); if (!t) return alertMsg("Matn yozing");
+          act({ act: "bc", text: t }, `E'lon ${n} ta foydalanuvchiga yuborilsinmi? Buni qaytarib bo'lmaydi.`, () => { S.bcText = ""; render(); });
+        } }, `Yuborish (${n} kishiga)`)))];
+    }
+    return [top, logList(["rep", "bc"])];
+  }
+
+  // ---------- jurnal
+  async function loadLog(reset) {
+    if (S.logBusy) return; S.logBusy = true;
+    const g = S.tab === "msgs" ? ["rep", "bc"] : (EVG.find((x) => x[0] === S.lg) || [])[2];
+    try {
+      const before = !reset && S.log.length ? S.log[S.log.length - 1].i : null;
+      const r = await api("api/events", { before, kinds: g || null, q: S.tab === "log" ? S.lq : "" });
+      S.log = reset ? r.ev : S.log.concat(r.ev); S.logMore = r.more;
+    } catch (e) { if (e.message === "denied") return denied(); }
+    finally { S.logBusy = false; }
+    const box = document.getElementById("logbox"); if (box) box.replaceChildren(...logItems());
+  }
+  function logItems() {
+    if (!S.log.length) return [h("div", { class: "empty" }, S.logBusy ? "Yuklanmoqda…" : "Yozuv yo'q")];
+    return [h("div", { class: "card" }, S.log.map((e) => evRow(e))),
+      S.logMore ? h("div", { class: "btns" }, h("button", { class: "btn wide", onclick: () => loadLog(false) }, "Yana yuklash")) : null];
+  }
+  function logList() { return h("div", { id: "logbox" }, logItems()); }
+  function evRow(e, compact) {
+    const [ic, title] = EV[e.k] || ["•", e.k];
+    const D = S.data, f = e.f ? D.users.find((x) => x.id === e.f) : null;
+    const who = e.u ? (e.name || (e.un ? "@" + e.un : String(e.u))) : "";
+    let ds = "";
+    if (e.k === "nt" && e.s === "drop") ds = "📉 Narx tushdi · " + (e.r || "");
+    else if (e.r) ds = e.r;
+    if (e.k === "pay" || e.k === "rfd") ds = `${fmt(e.s)} ⭐ · ${e.d} kun`;
+    if (e.k === "prem") ds = e.d ? `+${e.d} kun berildi` : "bekor qilindi";
+    if (e.k === "frx") ds = `${e.d} kun · ${e.n} do'st evaziga`;
+    if (e.k === "bc") ds = `${fmt(e.n)} ta yetib bordi · ${fmt(e.f)} ta yo'q`;
+    if (e.k === "rep" && !e.ok) ds = "⚠️ yetib bormadi (bloklagan)";
+    if (e.k === "ref") ds = "Taklif qilingan: " + (f ? uname(f) : e.f);
+    if (e.k === "wdel") ds += e.by === "admin" ? " · admin o'chirdi" : " · o'zi o'chirdi";
+    if (e.by === "app" || e.by === "bot") ds += e.by === "app" ? " · mini app'dan" : " · botdan";
+    const msg = e.x ? h("p", { class: "msg" }, e.x) : null;
+    if (msg) msg.addEventListener("click", () => msg.classList.toggle("open"));
+    return h("div", { class: "ev" }, h("div", { class: "ic" }, ic),
+      h("div", { class: "bd" },
+        h("div", { class: "hd" }, h("b", {}, title + (who && !compact ? " — " : ""),
+          who && !compact ? h("span", { class: "lnk", onclick: () => userSheet(e.u) }, who) : null), h("span", { class: "tm" }, e.t)),
+        ds ? h("div", { class: "ds" }, ds) : null, msg));
+  }
+  function journal() {
+    const input = h("input", { class: "search", type: "search", placeholder: "Matn, yo'nalish, ism yoki ID…", value: S.lq });
+    let tmo; input.addEventListener("input", () => { S.lq = input.value; clearTimeout(tmo); tmo = setTimeout(() => loadLog(true), 400); });
+    const c = chips(EVG.map(([k, l]) => [k, l]), S.lg, (v) => { S.lg = v; render(); loadLog(true); });
+    c.classList.add("wrap");
+    const cnt = S.data.evc || {};
+    return [input, c,
+      h("div", { class: "note", style: "margin:4px 2px 8px" }, `Jurnalda: ${fmt(Object.values(cnt).reduce((a, b) => a + b, 0))} ta yozuv · bilet xabarlari ${fmt((cnt.nt || 0) + (cnt.lw || 0))}, to'lovlar ${fmt(cnt.pay || 0)}, takliflar ${fmt(cnt.fb || 0)}`),
+      logList()];
+  }
 
   function watchRow(w) {
     const st = w.err ? ["xato", "b-crit"] : w.paused ? ["⏸ to'xtatilgan", "b-warn"] : w.partial ? ["⏸ qisman", "b-warn"] : w.offers ? [`${w.offers} ta joyli`, "b-good"] : ["joy yo'q", "b-mut"];
@@ -253,15 +432,19 @@
     const list = D.watches.filter(F[S.wf]).sort((a, b) => b.id - a.id);
     return [
       chips([["all", `Hammasi (${D.watches.length})`], ["rail", "🚆"], ["air", "✈️"], ["bus", "🚌"], ["seat", "✅ Joy bor"], ["pause", "⏸"], ["err", "⚠️ Xato"]], S.wf, (v) => { S.wf = v; render(); }),
-      list.length ? h("div", { class: "list" }, list.map((w) => { const r = watchRow(w); r.addEventListener("click", () => userSheet(w.uid)); return r; })) : h("div", { class: "empty" }, "Kuzatuv yo'q"),
+      list.length ? h("div", { class: "list" }, list.map((w) => { const r = watchRow(w); r.addEventListener("click", () => watchSheet(w.id)); return r; })) : h("div", { class: "empty" }, "Kuzatuv yo'q"),
     ];
   }
 
-  function payRow(p) {
-    return h("div", { class: "item", onclick: () => userSheet(p.uid) },
+  function payRow(p, inSheet) {
+    const refund = !p.refunded && p.c ? h("button", { class: "btn dan", style: "padding:6px 10px;margin-top:4px", onclick: (ev) => {
+      ev.stopPropagation();
+      act({ act: "refund", uid: p.uid, c: p.c }, `${p.name || p.uid} ning ${p.t} dagi ${p.stars} ⭐ to'lovi qaytarilsinmi? Yulduzlar unga qaytadi, Premium ${p.days} kunga qisqaradi.`);
+    } }, "↩️ Refund") : null;
+    return h("div", { class: "item", onclick: inSheet ? null : () => userSheet(p.uid) },
       h("div", { class: "main" }, h("div", { class: "t1" }, `${fmt(p.stars)} ⭐ — ${p.days} kun`, p.refunded ? h("span", { class: "badge b-crit" }, "qaytarilgan") : null),
-        h("div", { class: "t2" }, (p.name || p.uid) + (p.un ? " @" + p.un : ""))),
-      h("div", { class: "r" }, p.t || ""));
+        h("div", { class: "t2" }, inSheet ? (p.refunded && p.rt ? `qaytarilgan: ${p.rt}` : "") : (p.name || p.uid) + (p.un ? " @" + p.un : "") + (p.refunded && p.rt ? ` · qaytarilgan: ${p.rt}` : ""))),
+      h("div", { class: "r" }, p.t || "", refund ? h("br") : null, refund));
   }
 
   function pays() {
@@ -276,7 +459,8 @@
       card("Tariflar bo'yicha tushum", Object.values(D.plans).map((p) => `${p.days} kun — ${p.stars} ⭐ yoki ${p.friends} do'st`).join(" · "),
         Object.keys(byPlan).length ? hbars(Object.entries(byPlan).map(([d, v]) => ({ label: `${d} kunlik`, v })), { unit: " ⭐" }) : h("div", { class: "empty" }, "Hali to'lov yo'q")),
       h("div", { class: "sec" }, "Barcha to'lovlar"),
-      D.pays.length ? h("div", { class: "list" }, D.pays.map(payRow)) : h("div", { class: "empty" }, "Hali to'lov yo'q"),
+      D.pays.length ? h("div", { class: "list" }, D.pays.map((p) => payRow(p))) : h("div", { class: "empty" }, "Hali to'lov yo'q"),
+      h("div", { class: "note", style: "margin-top:8px" }, "Refund — to'lov yulduzlari Telegram orqali egasiga qaytariladi va shu to'lov bergan Premium kunlari olib tashlanadi."),
     ];
   }
 
@@ -320,7 +504,7 @@
   function render() {
     if (!S.data) return;
     hideTip();
-    const pages = { home, users, watches, pays, sys };
+    const pages = { home, users, watches, msgs, pays, log: journal, sys };
     $("main").replaceChildren(...pages[S.tab]());
   }
   $("tabs").addEventListener("click", (e) => {
@@ -328,6 +512,7 @@
     S.tab = b.dataset.tab;
     document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
     window.scrollTo(0, 0); render();
+    if (S.tab === "log" || (S.tab === "msgs" && S.mt === "sent")) loadLog(true);
   });
   $("reload").addEventListener("click", load);
 
@@ -340,5 +525,5 @@
     try { TG.setHeaderColor && TG.setHeaderColor("secondary_bg_color"); } catch (e) { /* eski Telegram */ }
   }
   if (!TG || !TG.initData) denied(); else load();
-  setInterval(() => { if (!document.hidden && $("sheet").hidden) load(); }, 60000);
+  setInterval(() => { if (!document.hidden && $("sheet").hidden && !(document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName))) load(); }, 60000);
 })();

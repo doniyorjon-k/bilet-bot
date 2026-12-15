@@ -134,3 +134,22 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 details summary { cursor: pointer; color: var(--accent-text); font-size: 13px; margin: 4px 0; }
 .denied { padding: 60px 24px; text-align: center; }
 .denied .big { font-size: 48px; }
+
+textarea.inp { width: 100%; min-height: 110px; box-sizing: border-box; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); font: inherit; resize: vertical; margin: 6px 0; }
+.cnt { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--critical);
+  color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.msg { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.4; margin: 6px 0 0; }
+.ans { border-left: 3px solid var(--series-1); padding-left: 8px; margin-top: 8px; }
+.ev { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ev:last-child { border-bottom: 0; }
+.ev .ic { font-size: 18px; width: 24px; text-align: center; flex: none; }
+.ev .bd { flex: 1; min-width: 0; }
+.ev .hd { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.ev .hd b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev .tm { color: var(--text-secondary); font-size: 12px; flex: none; }
+.ev .ds { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+.ev .msg { font-size: 13px; max-height: 4.4em; overflow: hidden; cursor: pointer; }
+.ev .msg.open { max-height: none; }
+.lnk { color: var(--series-1); cursor: pointer; }
+.row.wrap { flex-wrap: wrap; }
