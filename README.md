@@ -103,9 +103,31 @@ aytadi, qolgan holda "joy bor" deb yoziladi. Bir xil reys qidiruvi 2 daqiqada ko
 marta yuboriladi. Silk Avia reysga to'g'ridan-to'g'ri havola bermaydi — 🛒 tugmasi uning qidiruv
 sahifasini ochadi. Silk Avia ishlamay qolsa ham poyezd kuzatuvi davom etadi.
 
-**⭐ Sevimli yo'nalishlar** shahar tanlash oynasining tepasida turadi: 🚆 Poyezd tanlanganda —
-2 tagacha poyezd yo'nalishi, ✈️ Samolyot tanlanganda — 2 tagacha reys yo'nalishi (asosiy menyuda
-ko'rinmaydi). Ular o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
+**🚌 Avtobus (avtoticket.uz):** shahar tanlashda **🚌 Avtobus** ni bosing. Yo'nalishlar
+viloyatlar bo'yicha (saytdagidek): Toshkent, Toshkent vil., Samarqand, Buxoro, Navoiy,
+Qashqadaryo, Surxondaryo, Jizzax, Sirdaryo, Xorazm, Qoraqalpog'iston. Har bir reys (jo'nash vaqti
+va yo'nalish, masalan "09:00 Toshkent – Samarqand") alohida kuzatiladi; filtrlar — jo'nash vaqti,
+maks. narx, kamida N joy. Xabarlar:
+- 🎉 **Avtobusda joy ochildi** — avval to'la bo'lgan reysda joy paydo bo'ldi
+- ⏳ **joy kam qoldi**
+
+Qanday ishlaydi: serverda ekransiz brauzer (Playwright + Chromium) saytning qidiruv sahifasini
+oddiy mehmon kabi ochadi va sahifa o'zi yuklagan reyslar ro'yxatidan bo'sh joylar sonini o'qiydi
+(`o'rindiqlar − sotilgan`). Bitta sahifa 3 kunlik reyslarni olib keladi. Har bir yo'nalish+sana
+taxminan 10–20 soniyada bir marta tekshiriladi (`BUS_TTL`, standart 10 s); sahifalar navbat bilan,
+bittadan ochiladi, oralarida pauza bor. Sayt 403/429 qaytarsa, 5 daqiqa so'rov yuborilmaydi.
+Boshqa tashuvchilar (All Comfort, SamBus, NavoBus...) reyslari sayt javobida goh bor, goh yo'q
+bo'ladi — shuning uchun birinchi marta ko'ringan reys haqida xabar yuborilmaydi, faqat avval
+to'la deb ko'rilgan reysda joy chiqsa xabar keladi. 🛒 tugmasi avtoticket.uz da shu sana
+reyslarini ochadi. Avtobus ishlamay qolsa ham poyezd va samolyot kuzatuvi davom etadi.
+Brauzer avtobus so'rovi bo'lmasa 10 daqiqada yopiladi (xotira bo'shaydi).
+
+Serverga o'rnatish (bir marta):
+`/opt/bilet-bot/venv/bin/pip install playwright` va
+`PLAYWRIGHT_BROWSERS_PATH=/opt/bilet-bot/pw python -m playwright install --with-deps chromium-headless-shell`.
+
+**⭐ Sevimli yo'nalishlar** shahar tanlash oynasining tepasida turadi: tanlangan transport
+(🚆 / ✈️ / 🚌) bo'yicha 2 tagacha yo'nalish (asosiy menyuda ko'rinmaydi). Ular o'zi yig'iladi: kuzatuv boshlangan yoki qidirilgan yo'nalishlar,
 eng ko'p ishlatilgani birinchi.
 
 Xabarlar (chatdan o'chmaydi):
