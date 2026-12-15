@@ -3457,7 +3457,7 @@ class AdminWeb:
     def serve(self):
         srv = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler())
         srv.daemon_threads = True
-        log("mini app:", f"127.0.0.1:{self.port}/{self.path[:4]}…")
+        log("mini app:", f"127.0.0.1:{self.port} da ishlayapti")
         srv.serve_forever()
 
 
