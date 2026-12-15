@@ -59,20 +59,37 @@ AIRPORTS = [
     ("Namangan", "NMA"), ("Qo'qon", "OQN"), ("Shahrisabz", "RBZ"), ("Sariosiyo", "IYO"),
     ("Zomin", "OMN"),
 ]
-# avtoticket.uz viloyatlari: (nom, "b" + sayt kodi). "b" — avtobus kodi ekanini bildiradi.
+# avtoticket.uz: viloyat -> tuman/shahar (bekat), saytdagidek. Qidiruv bekat kodi bilan bo'ladi
+# (avtoticket.uz/trips/<qayerdan>/<qayerga>/<sana>). Botda bekat kodi: "b" + sayt kodi.
+# (viloyat kodi, nomi, ruscha, [(bekat kodi, nomi, ruscha)]) — birinchi bekat viloyat markazi.
 BUS_SITE = "https://avtoticket.uz"
 BUS_REGIONS = [
-    ("Toshkent", "b1726"), ("Toshkent vil.", "b1727"), ("Samarqand", "b1718"), ("Buxoro", "b1706"),
-    ("Navoiy", "b1712"), ("Qashqadaryo", "b1710"), ("Surxondaryo", "b1722"), ("Jizzax", "b1708"),
-    ("Sirdaryo", "b1724"), ("Xorazm", "b1733"), ("Qoraqalpog'iston", "b1735"),
+    (1726, "Toshkent shahri", "Город Ташкент", [(1726, "Toshkent", "Ташкент")]),
+    (1727, "Toshkent viloyati", "Ташкентская область", [(1727407, "Angren", "Ангрен"), (1727419, "Chirchiq", "Чирчик")]),
+    (1718, "Samarqand viloyati", "Самаркандская область", [(1718, "Samarqand", "Самарканд"), (1718206, "Bulung'ur", "Булунгур"), (1718224502, "Chelak", "Челак"), (1718203555, "Dahbed", "Дахбед"), (1718212, "Ishtixon", "Иштыхан"), (1718235817, "Jom", "Джам"), (1718209, "Jomboy", "Джамбай"), (1718216810, "Jo'sh", "Джуш"), (1718227501, "Juma", "Джума"), (1706204820, "Jumabozor", "Джумабазар"), (1712251550, "Kadan", "Кадан"), (1718215, "Kattaqo'rg'on", "Каттакурган"), (1718203551, "Loish", "Лаиш"), (1718218554, "Mirbozor", "Мирбазар"), (1718212555, "Mitan", "Митан"), (1718224, "Payariq", "Пайарык"), (1718216551, "Qo'shrobod", "Кушрабад"), (111, "Sariko'l", "Сарыкуль"), (1718238551, "Toyloq", "Тайлок"), (1718236, "Urgut", "Ургут"), (1718216814, "Zarmitan", "Зармитан"), (1718230551, "Ziyovuddin", "Зиадин")]),
+    (1706, "Buxoro viloyati", "Бухарская область", [(1706, "Buxoro", "Бухара"), (1706242505, "Gazli", "Газли"), (1706215, "G'ijduvon", "Гиждуван"), (1706246551, "Jondor", "Жондор"), (1706230, "Qorako'l", "Каракуль"), (1706212501, "Vobkent", "Вабкент")]),
+    (1712, "Navoiy viloyati", "Навоийская область", [(1712, "Navoiy", "Навои"), (1712238890, "Chuya", "Чуя"), (1712211, "Kanimex", "Канимех"), (1722214586, "Navbaxor", "Навбахор"), (1712238, "Nurota", "Нурата"), (1712216501, "Qiziltepa", "Кызылтепа"), (1712248, "Uchquduq", "Учкудук"), (1712251, "Xatirchi", "Хатирчи"), (1718203816, "Zarafshon", "Зарафшан")]),
+    (1710, "Qashqadaryo viloyati", "Кашкадарьинская область", [(1710224, "Qarshi", "Карши"), (1710220866, "Chim", "Чим"), (1710242501, "Chiroqchi", "Чиракчи"), (1710207501, "G'uzor", "Гузар"), (1710245, "Shaxrisabz", "Шахрисабз"), (1710240551, "Yettitom", "Еттитом")]),
+    (1722, "Surxondaryo viloyati", "Сурхандарьинская область", [(1722401, "Termiz", "Термез"), (1722202551, "Angor", "Ангор"), (1733212827, "Darband", "Дербент"), (1710212, "Dehqonobod", "Дехканабад"), (1722210, "Denov", "Денау"), (1722212, "Jarqo'rg'on", "Джаркурган"), (1714212855, "Qumqorg'on", "Кумкурган"), (1710232579, "Sariosiyo", "Сариасия"), (1722223, "Sherobod", "Шерабад"), (1722226872, "Sho'rchi", "Шурчи"), (1722221, "Uzun", "Узун")]),
+    (1708, "Jizzax viloyati", "Джизакская область", [(1708, "Jizzax", "Джизак"), (1708218503, "Dashtobod", "Даштабад"), (1708209, "G'allaorol", "Галлаарал"), (1708218, "Zomin", "Заамин")]),
+    (1724, "Sirdaryo viloyati", "Сырдарьинская область", [(1724226822, "Guliston", "Гулистан"), (1714219811, "Sirdaryo", "Сырдарья"), (1708237840, "Xovos", "Ховос"), (1722214592, "Yangiyer", "Янгиер")]),
+    (1733, "Xorazm viloyati", "Хорезмская область", [(1733217, "Urganch", "Ургенч"), (1733204551, "Bog‘ot", "Багат"), (1733208, "Gurlan", "Гурлан"), (1733220, "Hazorasp", "Хазарасп"), (1733230551, "Shovot (chegara-serhet)", "Шават (граница)"), (1733226, "Xiva", "Хива"), (1733223, "Xonqa", "Ханка"), (1712234878, "Yangiariq", "Янгиарык"), (1733236, "Yangibozor", "Янгибазар")]),
+    (1735, "Qoraqalpog'iston Respublikasi", "Республика Каракалпакстан", [(1735225, "Nukus", "Нукус"), (1735236811, "Amudaryo", "Амударья"), (1735207501, "Beruniy", "Беруни"), (1735233, "To'rtko'l", "Турткуль")]),
 ]
+BUS_STATIONS = {f"b{c}": (uz, ru, rc) for rc, _, _, st in BUS_REGIONS for c, uz, ru in st}
+# birinchi versiyadagi viloyat kodlari (eski kuzatuvlar nomi ko'rinsin)
+BUS_OLD = {"b1727": ("Toshkent vil.", "Ташкентская обл."), "b1710": ("Qashqadaryo", "Кашкадарья"),
+           "b1722": ("Surxondaryo", "Сурхандарья"), "b1724": ("Sirdaryo", "Сырдарья"),
+           "b1733": ("Xorazm", "Хорезм"), "b1735": ("Qoraqalpog'iston", "Каракалпакстан")}
 BUS_TTL = max(3, int(os.environ.get("BUS_TTL", "5")))  # bir yo'nalish+sana ko'pi bilan shuncha soniyada bir marta
 BUS_PAUSE = 1.0      # avtobus tsikllari orasidagi tanaffus (sahifaning o'zi ~6-8 s oladi)
 BUS_GAP = 1.5        # sahifa yuklashlar orasidagi eng kam pauza (sayt uchun)
 BUS_KEEP = 1800      # javobdan vaqtincha tushib qolgan reysni shuncha soniya eslab turamiz
 BUS_IDLE = 600       # avtobus so'rovi bo'lmasa, brauzer shuncha soniyadan keyin yopiladi
 BUS_PRICE_STEPS = [0, 80000, 100000, 150000, 200000, 300000]
-CITY = {code: name for name, code in CITIES + AIRPORTS + BUS_REGIONS}
+CITY = {code: name for name, code in CITIES + AIRPORTS}
+CITY.update({c: v[0] for c, v in BUS_OLD.items()})
+CITY.update({c: v[0] for c, v in BUS_STATIONS.items()})
 AIR_TTL = 120        # bir xil reys qidiruvi 2 daqiqada ko'pi bilan bir marta
 AIR_MANY = 9         # sayt joy sonini aytmasa ("joy bor") — shu son deb olamiz
 AIR_PRICE_STEPS = [0, 400000, 600000, 800000, 1000000, 1500000]
@@ -778,10 +795,9 @@ CITY_RU = {
     "TAS": "Ташкент", "SKD": "Самарканд", "BHK": "Бухара", "TMJ": "Термез", "KSQ": "Карши",
     "NVI": "Навои", "AZN": "Андижан", "FEG": "Фергана", "NMA": "Наманган", "OQN": "Коканд",
     "RBZ": "Шахрисабз", "IYO": "Сариасия", "OMN": "Заамин",
-    "b1726": "Ташкент", "b1727": "Ташкентская обл.", "b1718": "Самарканд", "b1706": "Бухара",
-    "b1712": "Навои", "b1710": "Кашкадарья", "b1722": "Сурхандарья", "b1708": "Джизак",
-    "b1724": "Сырдарья", "b1733": "Хорезм", "b1735": "Каракалпакстан",
 }
+CITY_RU.update({c: v[1] for c, v in BUS_OLD.items()})
+CITY_RU.update({c: v[1] for c, v in BUS_STATIONS.items()})
 MONTHS_RU = ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль",
              "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 WEEKDAYS = {"uz": ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"],
@@ -996,7 +1012,10 @@ TXT = {
     "tp_rail": ("🚆 Poyezd", "🚆 Поезд"),
     "tp_air": ("✈️ Samolyot", "✈️ Самолёт"),
     "tp_bus": ("🚌 Avtobus", "🚌 Автобус"),
-    "bus_note": ("🚌 avtoticket.uz reyslari — viloyatlar bo'yicha", "🚌 Рейсы avtoticket.uz — по областям"),
+    "bus_note": ("🚌 avtoticket.uz reyslari: avval viloyat, keyin tuman yoki shahar",
+                 "🚌 Рейсы avtoticket.uz: сначала область, потом район или город"),
+    "bus_pick": ("📍 <b>{r}</b> — tuman yoki shaharni tanlang", "📍 <b>{r}</b> — выберите район или город"),
+    "b_regions": ("⬅️ Viloyatlar", "⬅️ Области"),
     "buy_bus": ("🛒 avtoticket.uz — {d} reyslari", "🛒 avtoticket.uz — рейсы на {d}"),
     "air_note": ("✈️ Silk Avia reyslari (silk-avia.com)", "✈️ Рейсы Silk Avia (silk-avia.com)"),
     "fare": ("Tarif", "Тариф"),
@@ -1463,11 +1482,34 @@ class Bot:
             title += "\n<i>" + T(lg, "fav_hint") + "</i>"
         if tp != "rail":
             title += "\n" + T(lg, f"{tp}_note")
-        cities = [c for _, c in {"air": AIRPORTS, "bus": BUS_REGIONS}.get(tp, CITIES) if c != exclude]
+        if tp == "bus":
+            reg = next((r for r in BUS_REGIONS if r[0] == d.get("breg")), None)
+            if reg:  # tanlangan viloyatning tuman va shaharlari
+                title += "\n\n" + T(lg, "bus_pick", r=reg[2] if lg == "ru" else reg[1])
+                cities = [f"b{c}" for c, _, _ in reg[3] if f"b{c}" != exclude]
+                kb += [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 3]]
+                       for i in range(0, len(cities), 3)]
+                kb.append([btn(T(lg, "b_regions"), f"breg:{prefix}:")])
+                return title, kb
+            regs = [r for r in BUS_REGIONS if any(f"b{c}" != exclude for c, _, _ in r[3])]
+            kb += [[btn(r[2] if lg == "ru" else r[1], f"breg:{prefix}:{r[0]}") for r in regs[i:i + 2]]
+                   for i in range(0, len(regs), 2)]
+            kb.append([btn(T(lg, "b_back"), "back")])
+            return title, kb
+        cities = [c for _, c in {"air": AIRPORTS}.get(tp, CITIES) if c != exclude]
         kb += [[btn(city(c, lg), f"{prefix}:{c}") for c in cities[i:i + 2]]
                for i in range(0, len(cities), 2)]
         kb.append([btn(T(lg, "b_back"), "back")])
         return title, kb
+
+    def city_screen(self, uid, prefix):
+        """"Qayerdan?" yoki "Qayerga?" ekrani — joriy qoralama bo'yicha."""
+        lg = self.lg(uid)
+        d = self.drafts[uid]
+        if prefix == "from":
+            return self.city_menu(uid, TA(lg, "from_q", d.get("tp") or "rail"), "from")
+        return self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to",
+                              exclude=d["f"])
 
     def qcal_menu(self, uid):
         """Tezkor qidiruv uchun bitta sana: tez tugmalar + kalendar."""
@@ -2098,14 +2140,29 @@ class Bot:
         if data.startswith("tp:"):
             d["tp"] = data[3:] if data[3:] in ("rail", "air", "bus") else "rail"
             d["step"] = "from"
-            self.show(uid, mid, self.city_menu(uid, TA(lg, "from_q", d["tp"]), "from"))
+            d.pop("breg", None)
+            self.show(uid, mid, self.city_screen(uid, "from"))
+        elif data.startswith("breg:"):  # avtobus: viloyat tanlandi (yoki viloyatlarga qaytish)
+            _, prefix, rc = (data.split(":") + ["", ""])[:3]
+            prefix = "to" if prefix == "to" else "from"
+            reg = next((r for r in BUS_REGIONS if str(r[0]) == rc), None)
+            if not reg:
+                d.pop("breg", None)
+            else:
+                d["breg"] = reg[0]
+                left = [f"b{c}" for c, _, _ in reg[3] if not (prefix == "to" and f"b{c}" == d.get("f"))]
+                if len(left) == 1:  # viloyatda bitta bekat (Toshkent shahri) — darhol tanlaymiz
+                    return self.handle_callback(uid, f"{prefix}:{left[0]}", mid)
+            self.show(uid, mid, self.city_screen(uid, prefix))
         elif data.startswith("from:"):
             d["f"] = data[5:]
             d["tp"] = kind(d["f"])
             d["step"] = "to"
-            self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
+            d.pop("breg", None)
+            self.show(uid, mid, self.city_screen(uid, "to"))
         elif data.startswith("to:"):
             d["t"] = data[3:]
+            d.pop("breg", None)
             if d.get("q"):
                 d["step"] = "qdate"
                 self.show(uid, mid, self.qcal_menu(uid))
@@ -2255,7 +2312,10 @@ class Bot:
         elif data == "back":
             step = d["step"]
             d["anchor"], d["rng"] = None, False
-            if step == "from" or (step == "dates" and d.get("edit")):
+            if step in ("from", "to") and d.get("breg"):  # tuman ro'yxatidan — viloyatlarga
+                d.pop("breg", None)
+                self.show(uid, mid, self.city_screen(uid, step))
+            elif step == "from" or (step == "dates" and d.get("edit")):
                 self.drafts.pop(uid, None)
                 w = st.get(d.get("edit"), uid) if d.get("edit") else None
                 if w:
@@ -2265,10 +2325,10 @@ class Bot:
                     self.show(uid, mid, self.main_menu(uid))
             elif step == "to":
                 d["step"] = "from"
-                self.show(uid, mid, self.city_menu(uid, TA(lg, "from_q", d.get("tp") or "rail"), "from"))
+                self.show(uid, mid, self.city_screen(uid, "from"))
             elif step == "dates":
                 d["step"] = "to"
-                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
+                self.show(uid, mid, self.city_screen(uid, "to"))
             elif step == "trains":
                 d["step"] = "dates"
                 self.show(uid, mid, self.calendar_menu(uid))
@@ -2277,7 +2337,7 @@ class Bot:
                 self.show(uid, mid, self.trains_menu(uid))
             elif step == "qdate":
                 d["step"] = "to"
-                self.show(uid, mid, self.city_menu(uid, T(lg, "to_q", c=f"{tp_icon(d['f'])} {city(d['f'], lg)}"), "to", exclude=d["f"]))
+                self.show(uid, mid, self.city_screen(uid, "to"))
             elif step == "qres":
                 d["step"] = "qdate"
                 self.show(uid, mid, self.qcal_menu(uid))

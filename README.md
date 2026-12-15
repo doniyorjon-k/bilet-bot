@@ -103,9 +103,10 @@ aytadi, qolgan holda "joy bor" deb yoziladi. Bir xil reys qidiruvi 2 daqiqada ko
 marta yuboriladi. Silk Avia reysga to'g'ridan-to'g'ri havola bermaydi — 🛒 tugmasi uning qidiruv
 sahifasini ochadi. Silk Avia ishlamay qolsa ham poyezd kuzatuvi davom etadi.
 
-**🚌 Avtobus (avtoticket.uz):** shahar tanlashda **🚌 Avtobus** ni bosing. Yo'nalishlar
-viloyatlar bo'yicha (saytdagidek): Toshkent, Toshkent vil., Samarqand, Buxoro, Navoiy,
-Qashqadaryo, Surxondaryo, Jizzax, Sirdaryo, Xorazm, Qoraqalpog'iston. Har bir reys (jo'nash vaqti
+**🚌 Avtobus (avtoticket.uz):** shahar tanlashda **🚌 Avtobus** ni bosing. Yo'nalish
+saytdagidek ikki bosqichda tanlanadi: avval viloyat, keyin uning tuman yoki shahri (11 viloyat,
+78 bekat; masalan Samarqand viloyati → Kattaqo'rg'on, Surxondaryo → Termiz). Toshkent shahrida
+bitta bekat — darhol tanlanadi. Har bir reys (jo'nash vaqti
 va yo'nalish, masalan "09:00 Toshkent – Samarqand") alohida kuzatiladi; filtrlar — jo'nash vaqti,
 maks. narx, kamida N joy. Xabarlar:
 - 🎉 **Avtobusda joy ochildi** — avval to'la bo'lgan reysda joy paydo bo'ldi
