@@ -2055,8 +2055,10 @@ class Bot:
                 log("tezkor qidiruv xato:", repr(e)[:120])
         if trains is None:
             err = "q_rail_locked" if tk == "rail" and self.rail_locked() else "q_err"
-            return (head + "\n\n" + T(lg, err),
-                    [[btn(T(lg, "b_retry"), f"qd:{ds}", "primary")], nav, [btn(T(lg, "b_menu"), "menu")]])
+            kb = [[btn(T(lg, "b_retry"), f"qd:{ds}", "primary")], nav, [btn(T(lg, "b_menu"), "menu")]]
+            if err == "q_rail_locked":
+                kb.insert(0, [url_btn(T(lg, "b_site_check"), rail_search_link(d["f"], d["t"], ds, lg))])
+            return head + "\n\n" + T(lg, err), kb
         trains = sorted(trains, key=lambda t: (t.get("departureDate") or "")[-5:])
         d["qtrains"] = trains
         groups = {}
