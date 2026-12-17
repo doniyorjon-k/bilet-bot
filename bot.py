@@ -198,6 +198,10 @@ class RailLocked(RuntimeError):
 
 # Google Apps Script'dan email javoblarini qabul qilish kaliti (kamida 32 belgi; bo'lmasa o'chiq).
 MAILHOOK_KEY = os.environ.get("MAILHOOK_KEY", "").strip()
+# Manba (avtobus/samolyot/poyezd sayti) shuncha soniya umuman javob bermasa — adminga ogohlantirish
+HEALTH_WAIT = int(os.environ.get("HEALTH_WAIT", "900"))
+SRC_NAMES = {"rail": "🚆 Poyezd (eticket.uzrailpass.uz)", "air": "✈️ Samolyot (Silk Avia)",
+             "bus": "🚌 Avtobus (avtoticket.uz)"}
 RAIL_LOCK_WAIT = int(os.environ.get("RAIL_LOCK_WAIT", "300"))  # himoya bo'lsa, qayta tekshirish oralig'i
 
 
@@ -1548,6 +1552,7 @@ class Bot:
         self.drafts = {}       # foydalanuvchi -> kuzatuv yaratish/tahrirlash jarayoni
         self.modes = {}        # foydalanuvchi -> matn kutilyapti (taklif, e'lon, javob)
         self.backoff = 0
+        self.health = {}       # manba -> {"since": ishlamay qolgan vaqt, "err": oxirgi xato, "noted": aytildimi}
         self.rail_note = 0     # poyezd sayti himoyasi haqida adminga aytilgan (boshlangan vaqti)
         self.block_mid = None  # adminga "sayt blokladi" xabari
         self.started = time.time()
@@ -3025,6 +3030,7 @@ class Bot:
             if kind(q[0]) == "bus":
                 self.bus.want(*q, prio=0 if q in pq else 1)
         bus_calls = self.bus.calls
+        errs = {}
         for q in queries:
             src = self.src(q[0])
             before = getattr(src, "calls", None)
@@ -3038,12 +3044,21 @@ class Bot:
             except Exception as e:
                 log("so'rov xato:", q, e)
                 results[q] = None
+                errs[kind(q[0])] = str(e)
             if src is self.bus:
                 continue  # avtobus o'zi navbat va pauzani boshqaradi
             if before is None or src.calls != before:  # keshdan olinmagan bo'lsa — biroz kutamiz
                 sent += 1
                 time.sleep(random.uniform(0.4, 1.2))
         sent += self.bus.calls - bus_calls
+        good = {}
+        for q in queries:
+            k = kind(q[0])
+            if k == "rail" and self.rail_locked():
+                continue  # himoya holatini rail_tick o'zi xabar qiladi
+            good[k] = good.get(k, False) or results.get(q) is not None
+        for k, g in good.items():
+            self.health_mark(k, g, errs.get(k, ""))
         if kinds is None or "rail" in kinds:
             self.last_cycle = (sent, time.time() - t0)
         else:
@@ -3243,6 +3258,39 @@ class Bot:
             while not stop.is_set() and time.time() < end:
                 self.heartbeat()
                 stop.wait(min(60, max(0, end - time.time())))
+
+    def health_mark(self, k, ok, err=""):
+        """Manba holati: HEALTH_WAIT davomida birorta ham javob bo'lmasa — adminga bir marta xabar,
+        qayta ishlasa — yana bir marta."""
+        h = self.health.setdefault(k, {"since": 0, "err": "", "noted": False})
+        now = time.time()
+        if ok:
+            if h["noted"]:
+                mins = int((now - h["since"]) // 60)
+                log("manba yana ishlayapti:", k, f"({mins} daqiqa)")
+                self.store.event("sup", s=k, d=mins)
+                self.health_note(f"✅ <b>{SRC_NAMES.get(k, k)}</b> yana javob beryapti "
+                                 f"({mins} daqiqa ishlamadi). Kuzatuv davom etmoqda.")
+            h.update(since=0, err="", noted=False)
+            return
+        if not h["since"]:
+            h["since"] = now
+        h["err"] = (err or h["err"])[:200]
+        if not h["noted"] and now - h["since"] >= HEALTH_WAIT:
+            h["noted"] = True
+            mins = int((now - h["since"]) // 60)
+            log("manba ishlamayapti:", k, h["err"])
+            self.store.event("sdown", s=k, x=h["err"])
+            self.health_note(f"⚠️ <b>{SRC_NAMES.get(k, k)} sayti {mins} daqiqadan beri javob bermayapti.</b>\n\n"
+                             f"Oxirgi xato: <code>{html.escape(h['err'] or 'nomaʼlum', quote=False)}</code>\n\n"
+                             "Kuzatuvlar saqlanadi, tekshirish davom etadi. Sayt qayta ishlasa, xabar beraman.")
+
+    def health_note(self, msg):
+        try:
+            self.send_note(self.admin, msg)
+        except Exception as e:
+            log("manba holati xabari:", e)
+        self.store.save()
 
     def rail_locked(self):
         """Poyezd sayti himoyasi qachondan beri (0 — yo'q)."""

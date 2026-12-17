@@ -14,11 +14,11 @@
     pay: ["⭐", "To'lov"], rfd: ["💸", "To'lov qaytarildi (refund)"], prem: ["💎", "Premium (admin)"],
     frx: ["🎁", "Do'stlar evaziga Premium"], ref: ["🤝", "Do'st taklif qildi"], pexp: ["⏳", "Premium tugadi"],
     blk: ["🚫", "Botni blokladi"], unblk: ["✅", "Botga qaytdi"],
-    rlock: ["🛑", "Poyezd sayti avtomatik so'rovlarni chekladi"], runlock: ["🚆", "Poyezd sayti yana ochildi"], mail: ["📬", "Email javobi keldi"],
+    rlock: ["🛑", "Poyezd sayti avtomatik so'rovlarni chekladi"], runlock: ["🚆", "Poyezd sayti yana ochildi"], mail: ["📬", "Email javobi keldi"], sdown: ["⚠️", "Sayt javob bermayapti"], sup: ["✅", "Sayt yana ishlayapti"],
   };
   const EVG = [["all", "Hammasi"], ["tk", "🎉 Bilet xabarlari", ["nt", "lw"]], ["ms", "💬 Xabarlar", ["fb", "rep", "bc"]],
     ["mo", "⭐ To'lov / Premium", ["pay", "rfd", "prem", "frx", "pexp"]], ["rf", "🤝 Takliflar", ["ref", "frx"]],
-    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["sy", "⚙️ Tizim", ["rlock", "runlock", "mail"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
+    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["sy", "⚙️ Tizim", ["rlock", "runlock", "sdown", "sup", "mail"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
   const $ = (id) => document.getElementById(id);
 
   // ---------- DOM yordamchilari (faqat textContent)
@@ -397,6 +397,8 @@
     if (e.k === "rep" && !e.ok) ds = "⚠️ yetib bormadi (bloklagan)";
     if (e.k === "ref") ds = "Taklif qilingan: " + (f ? uname(f) : e.f);
     if (e.k === "runlock") ds = `${fmt(e.d)} daqiqa pauzadan keyin`;
+    if (e.k === "sdown" || e.k === "sup") ds = ({ rail: "🚆 Poyezd", air: "✈️ Samolyot", bus: "🚌 Avtobus" }[e.s] || e.s)
+      + (e.k === "sup" ? ` · ${fmt(e.d)} daqiqa ishlamadi` : "");
     if (e.k === "wdel") ds += e.by === "admin" ? " · admin o'chirdi" : " · o'zi o'chirdi";
     if (e.by === "app" || e.by === "bot") ds += e.by === "app" ? " · mini app'dan" : " · botdan";
     const msg = e.x ? h("p", { class: "msg" }, e.x) : null;
