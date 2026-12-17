@@ -745,7 +745,8 @@ def offer_text(o, lg="uz"):
                 f"└── {money(o['price'], lg)}")
     cls = o["cls"]
     nice = CLASS_NAMES.get(cls)
-    seats = T(lg, "seats", n=o["n"])
+    add = o.get("add") or 0
+    seats = T(lg, "seats", n=f"{o['n'] - add}+{add}" if 0 < add < o["n"] else o["n"])
     if o["lower"] is not None:
         seats += T(lg, "seats_lu", l=o["lower"], u=o["upper"])
     return (f"<b>🚆 {o['num']} ({o['brand']})</b>\n"
@@ -3078,6 +3079,7 @@ class Bot:
         tk = kind(w["f"])
         air = tk == "air"
         drops, px_moved, kn_moved = [], False, False
+        adds = {}  # id(o) -> yangi qo'shilgan joylar ("3+1" uchun)
         if tk == "bus":
             # avtobusda joy soni tez-tez bittaga o'zgaradi (bron qaytadi va h.k.) — faqat avval to'la
             # deb ko'rilgan reysda joy paydo bo'lsa (yoki "kamida N joy" sharti endi bajarilsa) xabar
@@ -3103,7 +3105,9 @@ class Bot:
                 w["px"] = new_px
                 px_moved = True
         else:
+            # joy ko'paysa ham xabar; avval joy bo'lgan bo'lsa matnda "3+1" ko'rinishida
             fresh = [o for k, o in cur.items() if o["n"] > old.get(k, 0)]
+            adds = {id(o): o["n"] - old[k] for k, o in cur.items() if 0 < old.get(k, 0) < o["n"]}
         base = w.get("b")
         changed = kn_moved
         if base:
@@ -3154,18 +3158,21 @@ class Bot:
             changed = True
         elif fresh and ready:
             log("YANGI JOY:", uid, watch_title(w))
+
+            def ot(o):
+                return offer_text(dict(o, add=adds[id(o)]) if id(o) in adds else o, lg)
             if paired:
                 ff = [o for o in fresh if o["leg"] == "F"] + [o for o in fw if o not in fresh]
                 rr = [o for o in fresh if o["leg"] == "R"] + [o for o in rw if o not in fresh]
                 text = (T(lg, "both") + "\n\n" + route + " ⇄\n\n"
-                        + T(lg, "go") + "\n" + "\n\n".join(offer_text(o, lg) for o in ff[:3])
-                        + "\n\n" + T(lg, "back_leg") + "\n" + "\n\n".join(offer_text(o, lg) for o in rr[:3]))
+                        + T(lg, "go") + "\n" + "\n\n".join(ot(o) for o in ff[:3])
+                        + "\n\n" + T(lg, "back_leg") + "\n" + "\n\n".join(ot(o) for o in rr[:3]))
                 kb = buy_buttons(ff, 2, lg) + buy_buttons(rr, 2, lg)
             else:
                 if air:
                     fresh.sort(key=lambda o: o["price"] or 0)
                 text = (TA(lg, "fresh", tk) + "\n\n" + route + "\n\n"
-                        + "\n\n".join(offer_text(o, lg) for o in fresh[:6]))
+                        + "\n\n".join(ot(o) for o in fresh[:6]))
                 kb = buy_buttons(fresh, 4, lg)
             if self.send_note(uid, text, kb + stop_kb):
                 st = self.store
