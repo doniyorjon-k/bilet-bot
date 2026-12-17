@@ -14,11 +14,11 @@
     pay: ["⭐", "To'lov"], rfd: ["💸", "To'lov qaytarildi (refund)"], prem: ["💎", "Premium (admin)"],
     frx: ["🎁", "Do'stlar evaziga Premium"], ref: ["🤝", "Do'st taklif qildi"], pexp: ["⏳", "Premium tugadi"],
     blk: ["🚫", "Botni blokladi"], unblk: ["✅", "Botga qaytdi"],
-    rlock: ["🛑", "Poyezd sayti avtomatik so'rovlarni chekladi"], runlock: ["🚆", "Poyezd sayti yana ochildi"],
+    rlock: ["🛑", "Poyezd sayti avtomatik so'rovlarni chekladi"], runlock: ["🚆", "Poyezd sayti yana ochildi"], mail: ["📬", "Email javobi keldi"],
   };
   const EVG = [["all", "Hammasi"], ["tk", "🎉 Bilet xabarlari", ["nt", "lw"]], ["ms", "💬 Xabarlar", ["fb", "rep", "bc"]],
     ["mo", "⭐ To'lov / Premium", ["pay", "rfd", "prem", "frx", "pexp"]], ["rf", "🤝 Takliflar", ["ref", "frx"]],
-    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["sy", "⚙️ Tizim", ["rlock", "runlock"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
+    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["sy", "⚙️ Tizim", ["rlock", "runlock", "mail"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
   const $ = (id) => document.getElementById(id);
 
   // ---------- DOM yordamchilari (faqat textContent)

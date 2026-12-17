@@ -196,6 +196,8 @@ class RailLocked(RuntimeError):
     sayt yana ochilganini tekshiramiz."""
 
 
+# Google Apps Script'dan email javoblarini qabul qilish kaliti (kamida 32 belgi; bo'lmasa o'chiq).
+MAILHOOK_KEY = os.environ.get("MAILHOOK_KEY", "").strip()
 RAIL_LOCK_WAIT = int(os.environ.get("RAIL_LOCK_WAIT", "300"))  # himoya bo'lsa, qayta tekshirish oralig'i
 
 
@@ -3601,6 +3603,25 @@ class AdminWeb:
         log("mini app amal:", act, uid, req.get("days", ""), "->", re.sub(r"<[^>]+>", "", msg))
         return {"ok": not msg.startswith("⚠️"), "msg": re.sub(r"<[^>]+>", "", html.unescape(msg))}
 
+    def mail(self, req):
+        """Apps Script topgan email javobini adminga yuboradi."""
+        def f(k, n):
+            v = req.get(k, "")
+            return v.strip()[:n] if isinstance(v, str) else ""
+        frm, sub, dt, text, url = f("from", 200), f("subject", 300), f("date", 60), f("text", 3300), f("url", 400)
+        if not (frm or text):
+            return {"ok": False}
+        def e(v, quote=False):
+            return html.escape(v, quote=quote)
+        msg = (f"📬 <b>{e(f('title', 80) or 'Email javobi')}</b>\nKimdan: {e(frm)}\nMavzu: {e(sub)}\n"
+               f"Sana: {e(dt)}\n\n{e(text)}")
+        if url.startswith("https://mail.google.com/"):
+            msg += f"\n\n<a href=\"{e(url, quote=True)}\">Gmail'da ochish</a>"
+        ok = self.bot.send_note(self.bot.admin, msg) is not None
+        self.bot.store.event("mail", x=f"{frm}: {sub}")
+        log("email javobi adminga yuborildi:", frm)
+        return {"ok": ok}
+
     # ---------------- HTTP
     def handler(self):
         web = self
@@ -3651,7 +3672,7 @@ class AdminWeb:
             def do_POST(self):
                 r = self.route()
                 ip = self.ip()
-                if r not in ("api/stats", "api/action", "api/events"):
+                if r not in ("api/stats", "api/action", "api/events", "api/mail"):
                     return self.send(404, b"not found")
                 if web.blocked(ip):
                     return self.send(429, b"too many")
@@ -3668,6 +3689,18 @@ class AdminWeb:
                 except Exception:
                     web.failed(ip, "json")
                     return self.send(400, b"bad")
+                if r == "api/mail":
+                    key = req.get("key")
+                    if not (len(MAILHOOK_KEY) >= 32 and isinstance(key, str)
+                            and hmac.compare_digest(key.encode(), MAILHOOK_KEY.encode())):
+                        web.failed(ip, "mail kaliti")
+                        return self.send(403, b"forbidden")
+                    try:
+                        out = web.mail(req)
+                    except Exception as e:
+                        log("mail xato:", repr(e))
+                        return self.send(500, b"error")
+                    return self.send(200, json.dumps(out).encode(), "application/json")
                 if not check_init_data(req.get("initData"), web.token, web.bot.admin):
                     web.failed(ip, "imzo")
                     return self.send(403, b"forbidden")
