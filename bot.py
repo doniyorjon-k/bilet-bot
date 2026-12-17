@@ -729,6 +729,12 @@ def air_seats(o, lg="uz", short=False):
     return T(lg, "a_last_s" if short else "a_last", n=o["n"])
 
 
+def seat_n(o):
+    """Joy soni; xabarda yangi qo'shilganlar alohida: 3+1."""
+    add = o.get("add") or 0
+    return f"{o['n'] - add}+{add}" if 0 < add < o["n"] else o["n"]
+
+
 def offer_text(o, lg="uz"):
     if o.get("air"):
         was = f" <s>{money(o['was'], lg)}</s>" if o.get("was") else ""
@@ -741,12 +747,11 @@ def offer_text(o, lg="uz"):
         return (f"<b>🚌 {html.escape(o['num'], quote=False)}</b>\n"
                 f"<i>{o['dep']} → {o['arv'][-5:]}</i>\n"
                 + (f"├── {html.escape(o['brand'], quote=False)}\n" if o.get("brand") else "")
-                + f"├── <b>{T(lg, 'seats', n=o['n'])}</b>\n"
+                + f"├── <b>{T(lg, 'seats', n=seat_n(o))}</b>\n"
                 f"└── {money(o['price'], lg)}")
     cls = o["cls"]
     nice = CLASS_NAMES.get(cls)
-    add = o.get("add") or 0
-    seats = T(lg, "seats", n=f"{o['n'] - add}+{add}" if 0 < add < o["n"] else o["n"])
+    seats = T(lg, "seats", n=seat_n(o))
     if o["lower"] is not None:
         seats += T(lg, "seats_lu", l=o["lower"], u=o["upper"])
     return (f"<b>🚆 {o['num']} ({o['brand']})</b>\n"
@@ -3087,6 +3092,17 @@ class Bot:
             # goh bor, goh yo'q bo'ladi, ularning paydo bo'lishi "joy chiqdi" degani emas.
             kn = set(w.get("kn") or [])
             fresh = [o for k, o in cur.items() if k not in old and trip_key(k) in kn]
+            # bor reysda joy ko'paysa — faqat shu paytgacha ko'rilgan eng katta sondan oshsa ("3+1"),
+            # aks holda bron qaytib-olinishi (3→4→3→4) har safar xabar bo'lib ketadi
+            bx = w.get("bx") or {}
+            for k, o in cur.items():
+                if k in old and o["n"] > max(old[k], bx.get(k, 0)):
+                    fresh.append(o)
+                    adds[id(o)] = o["n"] - old[k]
+            new_bx = {k: max(bx.get(k, 0), o["n"]) for k, o in cur.items()}
+            if new_bx != bx:
+                w["bx"] = new_bx
+                kn_moved = True
             now_kn = kn | set(getattr(cur, "known", ()) or ())
             td = today().isoformat()
             now_kn = sorted(x for x in now_kn if x.split("|")[1] >= td)
