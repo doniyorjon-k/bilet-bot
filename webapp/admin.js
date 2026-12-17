@@ -14,10 +14,11 @@
     pay: ["⭐", "To'lov"], rfd: ["💸", "To'lov qaytarildi (refund)"], prem: ["💎", "Premium (admin)"],
     frx: ["🎁", "Do'stlar evaziga Premium"], ref: ["🤝", "Do'st taklif qildi"], pexp: ["⏳", "Premium tugadi"],
     blk: ["🚫", "Botni blokladi"], unblk: ["✅", "Botga qaytdi"],
+    rlock: ["🛑", "Poyezd sayti avtomatik so'rovlarni chekladi"], runlock: ["🚆", "Poyezd sayti yana ochildi"],
   };
   const EVG = [["all", "Hammasi"], ["tk", "🎉 Bilet xabarlari", ["nt", "lw"]], ["ms", "💬 Xabarlar", ["fb", "rep", "bc"]],
     ["mo", "⭐ To'lov / Premium", ["pay", "rfd", "prem", "frx", "pexp"]], ["rf", "🤝 Takliflar", ["ref", "frx"]],
-    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
+    ["wt", "🔎 Kuzatuvlar", ["wadd", "wdel", "wexp"]], ["sy", "⚙️ Tizim", ["rlock", "runlock"]], ["us", "👥 Foydalanuvchilar", ["join", "blk", "unblk"]]];
   const $ = (id) => document.getElementById(id);
 
   // ---------- DOM yordamchilari (faqat textContent)
@@ -395,6 +396,7 @@
     if (e.k === "bc") ds = `${fmt(e.n)} ta yetib bordi · ${fmt(e.f)} ta yo'q`;
     if (e.k === "rep" && !e.ok) ds = "⚠️ yetib bormadi (bloklagan)";
     if (e.k === "ref") ds = "Taklif qilingan: " + (f ? uname(f) : e.f);
+    if (e.k === "runlock") ds = `${fmt(e.d)} daqiqa pauzadan keyin`;
     if (e.k === "wdel") ds += e.by === "admin" ? " · admin o'chirdi" : " · o'zi o'chirdi";
     if (e.by === "app" || e.by === "bot") ds += e.by === "app" ? " · mini app'dan" : " · botdan";
     const msg = e.x ? h("p", { class: "msg" }, e.x) : null;
@@ -477,6 +479,7 @@
         ["🚆✈️ Oxirgi aylanish", `${c.rail_n} so'rov · ${c.rail_s} s`], ["Tanaffus", c.intervals.join(", ") + " s"],
         ["🚌 Avtobus aylanishi", `${c.bus_n} sahifa · ${c.bus_s} s`],
         ["Sayt bloklashi", c.backoff ? `⚠️ ${Math.round(c.backoff / 60)} daq. kutish` : "✅ yo'q"],
+        ["🚆 Poyezd sayti himoyasi", c.rail_lock ? `🛑 ${dt(c.rail_lock)} dan beri · keyingi sinov ${Math.ceil(c.rail_retry / 60)} daq.dan keyin` : "✅ yo'q"],
         ["Avtobus pauzasi", c.bus_cool ? `⚠️ ${c.bus_cool} s` : "✅ yo'q"]].flatMap(([k, v]) => [h("div", { class: "k" }, k), h("div", { class: "v" }, v)]))),
       card("🖥 Server", m.load ? `Yuklama (1/5/15 daq.): ${m.load.join(" / ")}` : null,
         ...meter("Xotira (RAM)", memUsed, m.MemTotal, memColor),

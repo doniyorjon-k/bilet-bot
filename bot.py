@@ -190,6 +190,23 @@ class Blocked(RuntimeError):
     """Sayt 429 qaytardi."""
 
 
+class RailLocked(RuntimeError):
+    """Temir yo'l sayti avtomatik so'rovlarni himoya bilan cheklagan (RISK_FLOW_REQUIRED).
+    Bu himoyani chetlab o'tmaymiz: poyezd tekshiruvi pauzada, vaqti-vaqti bilan bitta so'rov bilan
+    sayt yana ochilganini tekshiramiz."""
+
+
+RAIL_LOCK_WAIT = int(os.environ.get("RAIL_LOCK_WAIT", "3600"))  # himoya bo'lsa, qayta tekshirish oralig'i
+
+
+def risk_flow(r):
+    """403 javobi saytning bot himoyasimi (RISK_FLOW_REQUIRED)."""
+    try:
+        return "RISK_FLOW" in str(((r.json() or {}).get("parameters") or {}).get("riskCode") or "")
+    except ValueError:
+        return False
+
+
 class Rail:
     def __init__(self):
         self.s = requests.Session()
@@ -206,6 +223,12 @@ class Rail:
         self.lock = threading.Lock()
         self.cache = {}      # qisqa kesh: bir xil so'rov bir necha soniya ichida qayta yuborilmaydi
         self.calls = 0
+        self.locked_at = 0   # sayt himoyasi qachondan beri (0 — yo'q)
+        self.retry_at = 0    # keyingi sinov so'rovi vaqti
+
+    def locked(self):
+        """Hozir so'rov yuborilmaydimi (himoya bor va sinov vaqti kelmagan)."""
+        return bool(self.locked_at) and time.time() < self.retry_at
 
     def _token(self):
         self.s.get(SITE + "/api/v1/csrf-token", timeout=20)
@@ -242,6 +265,8 @@ class Rail:
             "date": day.isoformat(), "depStationCode": dep, "arvStationCode": arv,
         }}, "routeType": "INTERCITY"}
         with self.lock:
+            if self.locked():
+                raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
             for attempt in range(2):
                 tok = self.s.cookies.get("XSRF-TOKEN") or self._token()
                 self.calls += 1
@@ -251,9 +276,16 @@ class Rail:
                     continue
                 if r.status_code == 429:
                     raise Blocked("sayt vaqtincha blokladi (429)")
+                if r.status_code == 403 and risk_flow(r):
+                    now = time.time()
+                    self.locked_at = self.locked_at or now
+                    self.retry_at = now + RAIL_LOCK_WAIT
+                    raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
                 if r.status_code == 204:
+                    self.locked_at = 0
                     return []
                 r.raise_for_status()
+                self.locked_at = 0
                 data = r.json().get("data") or {}
                 fwd = (data.get("directions") or {}).get("forward") or {}
                 return fwd.get("trains") or []
@@ -995,6 +1027,14 @@ TXT = {
     "q_notrains": ("Bu sanada poyezd topilmadi.", "На эту дату поезда не найдены."),
     "q_full": ("Joy yo'q: {s}", "Мест нет: {s}"),
     "q_more": ("… yana {n} ta poyezd", "… ещё поездов: {n}"),
+    "rail_locked": ("⚠️ <b>Poyezd sayti avtomatik tekshirishni vaqtincha cheklagan.</b> Kuzatuvingiz saqlanib "
+                    "turibdi — sayt ochilishi bilan tekshirish o'zi davom etadi.",
+                    "⚠️ <b>Сайт железной дороги временно ограничил автоматическую проверку.</b> Отслеживание "
+                    "сохранено — проверка возобновится сама, как только сайт откроется."),
+    "q_rail_locked": ("⚠️ Poyezd sayti avtomatik qidiruvni vaqtincha cheklagan. Joylarni hozircha "
+                      "eticket.uzrailpass.uz saytida o'zingiz tekshirib ko'ring.",
+                      "⚠️ Сайт железной дороги временно ограничил автоматический поиск. Пока проверьте "
+                      "места сами на eticket.uzrailpass.uz."),
     "q_err": ("⚠️ Sayt hozir javob bermadi. Birozdan keyin qayta urinib ko'ring.",
               "⚠️ Сайт сейчас не отвечает. Попробуйте чуть позже."),
     "q_hint_none": ("👇 Kuzatuvni boshlasangiz, joy chiqishi bilan xabar beraman.",
@@ -1493,6 +1533,7 @@ class Bot:
         self.drafts = {}       # foydalanuvchi -> kuzatuv yaratish/tahrirlash jarayoni
         self.modes = {}        # foydalanuvchi -> matn kutilyapti (taklif, e'lon, javob)
         self.backoff = 0
+        self.rail_note = 0     # poyezd sayti himoyasi haqida adminga aytilgan (boshlangan vaqti)
         self.block_mid = None  # adminga "sayt blokladi" xabari
         self.started = time.time()
         self.last_cycle = (0, 0.0)  # (so'rovlar soni, soniya)
@@ -1996,13 +2037,16 @@ class Bot:
         trains = None
         tk = kind(d["f"])
         air, bus = tk == "air", tk == "bus"
-        if tk != "rail" or not self.backoff:  # temir yo'l sayti bloklagan paytda unga qo'shimcha so'rov yubormaymiz
+        if tk != "rail" or not (self.backoff or (self.rail_locked() and self.rail.locked())):  # sayt bloklagan paytda so'rov yubormaymiz
             try:
                 trains = self.src(d["f"]).trains(d["f"], d["t"], ds, max_age=30)
+            except RailLocked:
+                pass
             except Exception as e:
                 log("tezkor qidiruv xato:", repr(e)[:120])
         if trains is None:
-            return (head + "\n\n" + T(lg, "q_err"),
+            err = "q_rail_locked" if tk == "rail" and self.rail_locked() else "q_err"
+            return (head + "\n\n" + T(lg, err),
                     [[btn(T(lg, "b_retry"), f"qd:{ds}", "primary")], nav, [btn(T(lg, "b_menu"), "menu")]])
         trains = sorted(trains, key=lambda t: (t.get("departureDate") or "")[-5:])
         d["qtrains"] = trains
@@ -2175,6 +2219,8 @@ class Bot:
             text += T(lg, "paused_days", n=FREE_DAYS) + "\n"
         tk = kind(w["f"])
         air = tk == "air"
+        if tk == "rail" and self.rail_locked():
+            text += T(lg, "rail_locked") + "\n"
         fs = filter_summary(w.get("fl") or {}, w.get("tr") or [], lg, tk)
         if fs:
             text += fs + "\n"
@@ -2962,6 +3008,9 @@ class Bot:
                 results[q] = src.trains(*q)
             except Blocked:
                 raise
+            except RailLocked:
+                results[q] = None
+                continue
             except Exception as e:
                 log("so'rov xato:", q, e)
                 results[q] = None
@@ -3122,6 +3171,7 @@ class Bot:
             try:
                 self.check_all(kinds=("rail", "air"))
                 self.prem_tick()
+                self.rail_tick()
                 if self.backoff and self.block_mid:
                     try:
                         self.tg.edit(self.admin, self.block_mid,
@@ -3152,6 +3202,33 @@ class Bot:
             while not stop.is_set() and time.time() < end:
                 self.heartbeat()
                 stop.wait(min(60, max(0, end - time.time())))
+
+    def rail_locked(self):
+        """Poyezd sayti himoyasi qachondan beri (0 — yo'q)."""
+        return getattr(self.rail, "locked_at", 0) or 0
+
+    def rail_tick(self):
+        """Poyezd sayti himoyasi boshlansa yoki tugasa — adminga bir marta xabar va jurnalga yozuv."""
+        on = bool(self.rail_locked())
+        if on == bool(self.rail_note):
+            return
+        if on:
+            log("poyezd sayti avtomatik so'rovlarni cheklagan — poyezd tekshiruvi pauzada")
+            self.store.event("rlock")
+            msg = ("⚠️ <b>Poyezd sayti avtomatik so'rovlarni cheklab qo'ydi</b> (bot himoyasi).\n\n"
+                   "Poyezd tekshiruvi pauzada, kuzatuvlar saqlanadi. Har "
+                   f"{RAIL_LOCK_WAIT // 60} daqiqada bitta so'rov bilan sayt ochilganini tekshiraman. "
+                   "Samolyot va avtobus ishlashda davom etadi.")
+        else:
+            log("poyezd sayti yana javob beryapti — poyezd tekshiruvi davom etadi")
+            self.store.event("runlock", d=int((time.time() - self.rail_note) // 60))
+            msg = "✅ <b>Poyezd sayti yana ochildi</b> — poyezd tekshiruvi davom etmoqda."
+        self.rail_note = self.rail_locked()
+        try:
+            self.send_note(self.admin, msg)
+        except Exception as e:
+            log("poyezd holati xabari:", e)
+        self.store.save()
 
     def bus_loop(self, stop):
         """Avtobus kuzatuvlari — alohida, uzluksiz tsikl: sahifa yuklanishi bilan (~6-8 s) keyingisi.
@@ -3432,7 +3509,9 @@ class AdminWeb:
             "cycle": {"rail_n": b.last_cycle[0], "rail_s": round(b.last_cycle[1], 1),
                       "bus_n": b.last_bus[0], "bus_s": round(b.last_bus[1], 1),
                       "backoff": b.backoff, "bus_cool": max(0, int(b.bus.cool - now)),
-                      "intervals": CHECK_INTERVALS, "old_bot": bool(b.old_tg)},
+                      "intervals": CHECK_INTERVALS, "old_bot": bool(b.old_tg),
+                      "rail_lock": int(getattr(b.rail, "locked_at", 0) or 0),
+                      "rail_retry": max(0, int((getattr(b.rail, "retry_at", 0) or 0) - now))},
             "mem": mem,
         }
 
