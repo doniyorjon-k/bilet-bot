@@ -231,13 +231,20 @@ class Rail:
         self.calls = 0
         self.locked_at = 0   # sayt himoyasi qachondan beri (0 — yo'q)
         self.retry_at = 0    # keyingi sinov so'rovi vaqti
+        self.lock_why = ""   # "risk" — bot himoyasi, "net" — serverdan saytga ulanib bo'lmayapti
 
     def locked(self):
         """Hozir so'rov yuborilmaydimi (himoya bor va sinov vaqti kelmagan)."""
         return bool(self.locked_at) and time.time() < self.retry_at
 
+    def _lock(self, why):
+        now = time.time()
+        self.locked_at = self.locked_at or now
+        self.retry_at = now + RAIL_LOCK_WAIT
+        self.lock_why = why
+
     def _token(self):
-        self.s.get(SITE + "/api/v1/csrf-token", timeout=20)
+        self.s.get(SITE + "/api/v1/csrf-token", timeout=(10, 20))
         return self.s.cookies.get("XSRF-TOKEN", "")
 
     def trains(self, dep, arv, day, max_age=6):
@@ -256,9 +263,9 @@ class Rail:
         for attempt in range(3):
             try:
                 return self.s.post(SITE + "/api/v3/handbook/trains/list", json=body,
-                                   headers={"X-XSRF-TOKEN": tok}, timeout=30)
-            except requests.ConnectionError:
-                if attempt == 2:
+                                   headers={"X-XSRF-TOKEN": tok}, timeout=(10, 30))
+            except requests.ConnectionError as e:
+                if attempt == 2 or isinstance(e, requests.ConnectTimeout):  # ulanib bo'lmasa — qayta urinmaymiz
                     raise
                 for ad in self.s.adapters.values():
                     ad.close()  # eski ulanishlarni tashlab, yangisini ochamiz
@@ -274,13 +281,17 @@ class Rail:
             if self.locked():
                 raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
             for attempt in range(2):
-                tok = self.s.cookies.get("XSRF-TOKEN") or self._token()
-                self.calls += 1
-                r = self._post(body, tok)
+                try:
+                    tok = self.s.cookies.get("XSRF-TOKEN") or self._token()
+                    self.calls += 1
+                    r = self._post(body, tok)
+                except requests.ConnectionError:
+                    # ulanishning o'zi bo'lmayapti (sayt server manzilini to'sgan bo'lishi mumkin):
+                    # har tsiklda urinmaymiz — himoyadagi kabi pauza va vaqti-vaqti bilan bitta sinov
+                    self._lock("net")
+                    raise RailLocked("poyezd saytiga serverdan ulanib bo'lmadi")
                 if r.status_code == 403 and risk_flow(r):  # bot himoyasi: qayta urinmaymiz
-                    now = time.time()
-                    self.locked_at = self.locked_at or now
-                    self.retry_at = now + RAIL_LOCK_WAIT
+                    self._lock("risk")
                     raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
                 if r.status_code == 403 and attempt == 0:
                     self.s.cookies.clear()
@@ -3302,9 +3313,13 @@ class Bot:
         if on == bool(self.rail_note):
             return
         if on:
-            log("poyezd sayti avtomatik so'rovlarni cheklagan — poyezd tekshiruvi pauzada")
-            self.store.event("rlock")
-            msg = ("⚠️ <b>Poyezd sayti avtomatik so'rovlarni cheklab qo'ydi</b> (bot himoyasi).\n\n"
+            net = getattr(self.rail, "lock_why", "") == "net"
+            log("poyezd saytiga ulanib bo'lmayapti" if net else "poyezd sayti avtomatik so'rovlarni cheklagan",
+                "— poyezd tekshiruvi pauzada")
+            self.store.event("rlock", s="net" if net else "risk")
+            msg = (("⚠️ <b>Serverdan poyezd saytiga ulanib bo'lmayapti</b> (sayt server manzilini to'sgan "
+                    "bo'lishi mumkin).\n\n") if net else
+                   "⚠️ <b>Poyezd sayti avtomatik so'rovlarni cheklab qo'ydi</b> (bot himoyasi).\n\n") + (
                    "Poyezd tekshiruvi pauzada, kuzatuvlar saqlanadi. Har "
                    f"{RAIL_LOCK_WAIT // 60} daqiqada bitta so'rov bilan sayt ochilganini tekshiraman. "
                    "Samolyot va avtobus ishlashda davom etadi.")
