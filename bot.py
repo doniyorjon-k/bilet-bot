@@ -713,6 +713,12 @@ def buy_link(o, lg="uz"):
     return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/pages/controller?{q}"
 
 
+def rail_search_link(f, t, day, lg="uz"):
+    """Saytning o'z qidiruv sahifasi: shu yo'nalish va sanadagi poyezdlar ro'yxati."""
+    y, m, d = day.split("-")
+    return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/pages/controller?date={d}.{m}.{y}&f={f}&t={t}"
+
+
 def buy_home(lg="uz"):
     return f"{SITE}/{'ru' if lg == 'ru' else 'uz'}/home"
 
@@ -1131,6 +1137,7 @@ TXT = {
     "b_stop": ("⏹ To'xtatish", "⏹ Остановить"),
     "b_stop_long": ("⏹ Kuzatuvni to'xtatish", "⏹ Остановить отслеживание"),
     "b_site": ("🎫 Saytni ochish", "🎫 Открыть сайт"),
+    "b_site_check": ("🔎 Saytda tekshirish", "🔎 Проверить на сайте"),
     "b_reverse": ("🔁 Teskari yo'nalish", "🔁 Обратное направление"),
     "stop_q": ("⏹ <b>Kuzatuvni to'xtatasizmi?</b>\n\n{w}\n\nBu kuzatuv bo'yicha xabarlar endi kelmaydi.",
                "⏹ <b>Остановить отслеживание?</b>\n\n{w}\n\nСообщения по нему больше не придут."),
@@ -2256,7 +2263,14 @@ class Bot:
         site = (buy_link({"f": w["f"]}, lg) if air else
                 buy_link({"f": w["f"], "t": w["t"], "d": min(w["ds"]) if w.get("ds") else ""}, lg)
                 if tk == "bus" else buy_home(lg))
-        kb = buy_buttons(offs, 2, lg) or [[url_btn(T(lg, "b_site"), site)]]
+        lbl = "b_site"
+        if tk == "rail":
+            days = sorted(d for d in w.get("ds") or [] if d >= today().isoformat())
+            if days:
+                site = rail_search_link(w["f"], w["t"], days[0], lg)
+            if self.rail_locked():
+                lbl = "b_site_check"
+        kb = buy_buttons(offs, 2, lg) or [[url_btn(T(lg, lbl), site)]]
         kb += [[btn(T(lg, "b_refresh"), f"ref:{w['i']}", "primary"), btn(T(lg, "b_edit"), f"edit:{w['i']}")],
                [btn(T(lg, "b_reverse"), f"rev:{w['i']}")],
                [btn(T(lg, "b_stop"), f"stop:{w['i']}", "danger"), btn(T(lg, "b_menu"), "menu")]]
