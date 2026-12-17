@@ -196,7 +196,7 @@ class RailLocked(RuntimeError):
     sayt yana ochilganini tekshiramiz."""
 
 
-RAIL_LOCK_WAIT = int(os.environ.get("RAIL_LOCK_WAIT", "3600"))  # himoya bo'lsa, qayta tekshirish oralig'i
+RAIL_LOCK_WAIT = int(os.environ.get("RAIL_LOCK_WAIT", "300"))  # himoya bo'lsa, qayta tekshirish oralig'i
 
 
 def risk_flow(r):
@@ -271,16 +271,16 @@ class Rail:
                 tok = self.s.cookies.get("XSRF-TOKEN") or self._token()
                 self.calls += 1
                 r = self._post(body, tok)
+                if r.status_code == 403 and risk_flow(r):  # bot himoyasi: qayta urinmaymiz
+                    now = time.time()
+                    self.locked_at = self.locked_at or now
+                    self.retry_at = now + RAIL_LOCK_WAIT
+                    raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
                 if r.status_code == 403 and attempt == 0:
                     self.s.cookies.clear()
                     continue
                 if r.status_code == 429:
                     raise Blocked("sayt vaqtincha blokladi (429)")
-                if r.status_code == 403 and risk_flow(r):
-                    now = time.time()
-                    self.locked_at = self.locked_at or now
-                    self.retry_at = now + RAIL_LOCK_WAIT
-                    raise RailLocked("poyezd sayti avtomatik so'rovlarni cheklagan")
                 if r.status_code == 204:
                     self.locked_at = 0
                     return []
